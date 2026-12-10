@@ -29,7 +29,7 @@ function harness(kind: 'general' | 'reference', create: (payload: any, token: st
     '@/features/generations/components/PromptExampleGallery': { PromptExampleGallery: 'PromptExampleGallery' },
   };
   for (const component of ['GenerateFormPanel', 'GenerationPricingGrid', 'GeneratePageHeader']) modules[`@/features/generations/components/${component}`] = { default: component };
-  const app = componentHarness(new URL(kind === 'general' ? '../src/app/generate/GeneratePageClient.tsx' : '../src/features/reviews/components/ReviewReferenceGenerationPanel.tsx', import.meta.url), modules);
+  const app = componentHarness(new URL(kind === 'general' ? '../src/app/(app)/generate/GeneratePageClient.tsx' : '../src/features/reviews/components/ReviewReferenceGenerationPanel.tsx', import.meta.url), modules);
   let props = { reviewId: 'review', photoId: 'photo', imageType: 'default', suggestions: 'isolate subject', plan: 'pro', locale };
   const render = () => app.render(props, kind === 'general' ? 'default' : 'ReviewReferenceGenerationPanel');
   const submit = () => app.nodes((node) => node.type === 'button' && JSON.stringify(node.props.children).includes(kind === 'general' ? ':generate' : 'review_reference_submit_cta'))[0].props.onClick();

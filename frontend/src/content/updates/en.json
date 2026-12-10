@@ -1,5 +1,13 @@
 [
   {
+    "id": "2026-12-10-prebuilt-language-pages",
+    "date": "2026-12-10",
+    "showPopup": false,
+    "title": "Prebuilt home, Lens Notes and update pages",
+    "summary": "Chinese, English and Japanese home, Lens Notes and update pages are now prebuilt, with the same links, page languages and critique entry points.",
+    "docPath": "docs/changelog/CHANGELOG.md#2026-12-10-prebuilt-language-pages"
+  },
+  {
     "id": "2026-11-22-gallery-withdrawal",
     "date": "2026-11-22",
     "showPopup": false,

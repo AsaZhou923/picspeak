@@ -62,7 +62,7 @@ test('history retention notices resolve only to the private account history rout
     assert.equal(resolveNotificationHref({ type: null, public_id: null, href, state: 'available' }), null);
   }
   assert.equal(resolveNotificationHref({ type: 'account_history', public_id: null, href: '/account/reviews', state: 'unavailable' }), null);
-  const layout = readFileSync(fileURLToPath(new URL('../src/app/account/layout.tsx', import.meta.url)), 'utf8');
+  const layout = readFileSync(fileURLToPath(new URL('../src/app/(app)/account/layout.tsx', import.meta.url)), 'utf8');
   assert.match(layout, /robots: NO_INDEX_ROBOTS/);
 });
 

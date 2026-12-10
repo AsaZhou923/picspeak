@@ -104,8 +104,8 @@ test('gallery collection schema exposes featured parts for AI citation', () => {
 });
 
 test('default updates page owns generateMetadata instead of relying on layout metadata', () => {
-  const pageSource = readFileSync(path.join(TEST_DIR, '..', 'src', 'app', 'updates', 'page.tsx'), 'utf8');
-  const layoutSource = readFileSync(path.join(TEST_DIR, '..', 'src', 'app', 'updates', 'layout.tsx'), 'utf8');
+  const pageSource = readFileSync(path.join(TEST_DIR, '..', 'src', 'app', '(app)', 'updates', 'page.tsx'), 'utf8');
+  const layoutSource = readFileSync(path.join(TEST_DIR, '..', 'src', 'app', '(app)', 'updates', 'layout.tsx'), 'utf8');
 
   assert.match(pageSource, /export function generateMetadata\(\)/);
   assert.doesNotMatch(layoutSource, /export const metadata/);

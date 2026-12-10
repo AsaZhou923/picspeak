@@ -78,7 +78,7 @@ test('demo critique JSON-LD can target any public demo review id', () => {
 
 test('demo review route emits the structured data helper for public rich results', () => {
   const layoutSource = readFileSync(
-    path.join(TEST_DIR, '..', 'src', 'app', 'reviews', '[reviewId]', 'layout.tsx'),
+    path.join(TEST_DIR, '..', 'src', 'app', '(app)', 'reviews', '[reviewId]', 'layout.tsx'),
     'utf8',
   );
 

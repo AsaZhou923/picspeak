@@ -15,7 +15,7 @@ function readFrontendFile(relativePath: string) {
 }
 
 test('editorial policy page is crawlable and covers required trust topics', () => {
-  const source = readFrontendFile('src/app/editorial-policy/page.tsx');
+  const source = readFrontendFile('src/app/(app)/editorial-policy/page.tsx');
 
   assert.match(source, /INDEXABLE_ROBOTS/);
   assert.match(source, /singlePageAlternates\(POLICY_PATH\)/);
@@ -43,7 +43,7 @@ test('editorial policy page is crawlable and covers required trust topics', () =
 });
 
 test('author profile keeps verified identity links and adds policy-backed publishing principles', () => {
-  const source = readFrontendFile('src/app/author/asa-zhou/page.tsx');
+  const source = readFrontendFile('src/app/(app)/author/asa-zhou/page.tsx');
   const englishAuthorCopy = source
     .split('en: {')[1]
     ?.split('zh: {')[0] ?? '';
@@ -100,7 +100,7 @@ test('AI markdown and llms.txt publish trust metadata consistently', () => {
 });
 
 test('prompt detail page explains source, author, adaptation, and image provenance', () => {
-  const source = readFrontendFile('src/app/generate/prompts/[id]/PromptExampleContent.tsx');
+  const source = readFrontendFile('src/app/(app)/generate/prompts/[id]/PromptExampleContent.tsx');
 
   assert.match(source, /sourceNote/);
   assert.match(source, /example\.author/);

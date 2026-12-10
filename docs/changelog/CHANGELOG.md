@@ -2,6 +2,14 @@
 
 本文件汇总了原 `docs/changelog/update-log-*.md` 的全部更新记录。新增 release 请追加到顶部，并为每条记录保留稳定锚点，供 `/updates` 的 `docPath` 和 README 链接定位。
 
+<a id="2026-12-10-prebuilt-language-pages"></a>
+
+## 2026-12-10 - 三语首页、文章与更新记录预先生成
+
+中文、英文和日文的首页、Lens Notes 与更新记录改为预先生成的页面，减少重复处理。原有链接与对应语言保持一致，评图入口仍在原来的位置。
+
+---
+
 <a id="2026-11-22-gallery-withdrawal"></a>
 
 ## 2026-11-22 - 移出长廊后，作品的公开点评页随即下线

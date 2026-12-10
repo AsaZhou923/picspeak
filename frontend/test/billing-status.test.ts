@@ -76,7 +76,7 @@ test('recurring subscriptions show renewal while passes and activation access sh
 });
 
 test('usage page renders the server-derived billing notice and term label', async () => {
-  const page = await readFile(new URL('../src/app/account/usage/page.tsx', import.meta.url), 'utf8');
+  const page = await readFile(new URL('../src/app/(app)/account/usage/page.tsx', import.meta.url), 'utf8');
   assert.match(page, /getBillingStatusNotice\(usage, locale\)/);
   assert.match(page, /getSubscriptionTermCopy\(usage\?\.subscription, locale\)/);
   assert.match(page, /role="status"[^>]*>\{billingStatusNotice\}/);

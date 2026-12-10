@@ -97,8 +97,8 @@ test('small accent labels avoid translucent gold text in owned route surfaces', 
     'src/components/layout/Header.tsx',
     'src/components/layout/MarketingHeader.tsx',
     'src/components/layout/Footer.tsx',
-    'src/app/layout.tsx',
-    'src/app/reviews/[reviewId]/',
+    'src/components/layout/RootDocument.tsx',
+    'src/app/(app)/reviews/[reviewId]/',
     'src/features/reviews/components/ReviewScorePanel.tsx',
   ];
   const offenders = listTsx('src/')
@@ -244,7 +244,7 @@ test('nested review disclosures rotate their own chevron only', () => {
 });
 
 test('generate page starts from a quality the current plan can submit', () => {
-  const page = read('src/app/generate/GeneratePageClient.tsx');
+  const page = read('src/app/(app)/generate/GeneratePageClient.tsx');
 
   assert.match(page, /chosenQuality \?\? \(plan === 'pro' \? 'medium' : 'low'\)/);
   assert.doesNotMatch(page, /useState<GenerationQuality>\('medium'\)/);

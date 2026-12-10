@@ -57,7 +57,7 @@ test('generated image details show a readable model name', () => {
   assert.equal(formatGenerationModelName('gpt-image-2'), 'GPT Image 2');
   assert.equal(formatGenerationModelName('other-model-2026-01-02'), 'other-model');
   assert.equal(formatGenerationModelName(undefined), '-');
-  const page = read('src/app/generations/[generationId]/page.tsx');
+  const page = read('src/app/(app)/generations/[generationId]/page.tsx');
   assert.match(page, /formatGenerationModelName\(generation\.model_name\)/);
   assert.doesNotMatch(page, /<p className="mt-1 text-ink">\{generation\.quality\}<\/p>/);
   assert.match(page, /t\('generation_detail_prompt'\)/);
@@ -73,8 +73,8 @@ test('workspace names its second step after what it contains and summarises with
 });
 
 test('waiting pages hide internal ids and raw status while work is in progress', () => {
-  const critique = read('src/app/tasks/[taskId]/page.tsx');
-  const generation = read('src/app/generation-tasks/[taskId]/page.tsx');
+  const critique = read('src/app/(app)/tasks/[taskId]/page.tsx');
+  const generation = read('src/app/(app)/generation-tasks/[taskId]/page.tsx');
   assert.match(critique, /\{isFinal && <p[^>]*>\{t\('task_id_label'\)\}/);
   assert.match(generation, /\{failed && \(\s*<p[^>]*>\s*\{t\('generation_task_id_label'\)\}/);
   assert.doesNotMatch(generation, /task\?\.status \?\? 'PENDING'\}/);
@@ -90,7 +90,7 @@ test('account and result surfaces use plain wording', () => {
     // Free can only generate Low, so a credit pack unlocks neither Medium nor High.
     assert.match(dictionary.usage_credit_pack_body, /Medium|中画質/);
   }
-  assert.doesNotMatch(read('src/app/account/usage/page.tsx'), /\{userInfo\.user_id\}/);
+  assert.doesNotMatch(read('src/app/(app)/account/usage/page.tsx'), /\{userInfo\.user_id\}/);
   const scorePanel = read('src/features/reviews/components/ReviewScorePanel.tsx');
   assert.doesNotMatch(scorePanel, />↓ ?</);
   assert.match(scorePanel, /t\('review_exif_missing'\)/);

@@ -425,7 +425,7 @@ test('print markdown is based on export payload and excludes user note fields', 
 test('export UI files keep local privacy boundaries and avoid public link generation', async () => {
   const [panel, printPage, canvas, copyText] = await Promise.all([
     readFile('src/features/reviews/components/ReviewExportPanel.tsx', 'utf8'),
-    readFile('src/app/reviews/[reviewId]/print/page.tsx', 'utf8'),
+    readFile('src/app/(app)/reviews/[reviewId]/print/page.tsx', 'utf8'),
     readFile('src/features/reviews/helpers/reviewExportCanvas.ts', 'utf8'),
     Promise.resolve(JSON.stringify(getReviewExportCardCopy('zh'))),
   ]);

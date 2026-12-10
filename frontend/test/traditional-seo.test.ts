@@ -31,7 +31,7 @@ test('English Lens Notes metadata stays concise without shortening visible artic
 });
 
 test('Retake Coach is indexable without cookie-unsafe shared cache coverage', () => {
-  const layout = source('src', 'app', 'retake', 'layout.tsx');
+  const layout = source('src', 'app', '(app)', 'retake', 'layout.tsx');
   const sitemap = source('src', 'app', 'sitemap.ts');
   const nextConfig = source('next.config.mjs');
   const cacheSources = nextConfig.match(/const cacheablePublicPageSources = \[([\s\S]*?)\];/)?.[1] ?? '';
@@ -94,7 +94,7 @@ test('public schemas reuse the canonical website and organization entity IDs', (
   assert.equal(demo.itemReviewed.isPartOf['@id'], siteConfig.websiteId);
 
   const blogIndex = source('src', 'app', '[locale]', 'blog', 'BlogIndexPageContent.tsx');
-  const generateLayout = source('src', 'app', 'generate', 'layout.tsx');
+  const generateLayout = source('src', 'app', '(app)', 'generate', 'layout.tsx');
   assert.match(blogIndex, /siteConfig\.organizationId/);
   assert.match(blogIndex, /siteConfig\.websiteId/);
   assert.match(blogIndex, /buildPublicBreadcrumbJsonLd/);
@@ -116,8 +116,8 @@ test('global navigation links to locale canonicals and exposes Updates sitewide'
 test('indexable interactive pages expose exactly one server-visible primary heading contract', () => {
   const generateFallback = source('src', 'components', 'generation', 'GenerateSeoFallback.tsx');
   const generateClient = source('src', 'features', 'generations', 'components', 'GeneratePageHeader.tsx');
-  const reviewLayout = source('src', 'app', 'reviews', '[reviewId]', 'layout.tsx');
-  const reviewPage = source('src', 'app', 'reviews', '[reviewId]', 'page.tsx');
+  const reviewLayout = source('src', 'app', '(app)', 'reviews', '[reviewId]', 'layout.tsx');
+  const reviewPage = source('src', 'app', '(app)', 'reviews', '[reviewId]', 'page.tsx');
 
   assert.doesNotMatch(generateFallback, /<h1/);
   assert.match(generateClient, /<h1/);

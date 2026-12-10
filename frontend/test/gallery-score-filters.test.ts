@@ -110,7 +110,7 @@ export function Suspense() {}
 `);
 const fakeJsxUrl = moduleUrl('export function jsx(type, props) { return { type, props }; } export const jsxs = jsx; export const Fragment = "fragment";');
 const stub = (name: string) => moduleUrl(`export default function ${name}() { return null; }`);
-const pageUrl = moduleUrl(`${await readFile(new URL('../src/app/gallery/GalleryClientPage.tsx', import.meta.url), 'utf8')}\nexport { GalleryPageContent };`, {
+const pageUrl = moduleUrl(`${await readFile(new URL('../src/app/(app)/gallery/GalleryClientPage.tsx', import.meta.url), 'utf8')}\nexport { GalleryPageContent };`, {
   react: hooksUrl, 'react/jsx-runtime': fakeJsxUrl, 'lucide-react': iconUrl, 'next/link': stub('Link'),
   'next/navigation': moduleUrl('export function useSearchParams() { return globalThis.__galleryScoreHarness.params; } export function useRouter() { return { push(href) { const h = globalThis.__galleryScoreHarness; h.pushes.push(href); h.params = new URLSearchParams(href.split("?")[1]); h.dirty = true; } }; }'),
   '@/components/auth/ClerkSignInTrigger': stub('ClerkSignInTrigger'), '@/components/auth/AuthUnavailableNotice': stub('AuthUnavailableNotice'),

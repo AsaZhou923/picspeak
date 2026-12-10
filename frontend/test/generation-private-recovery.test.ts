@@ -26,7 +26,7 @@ const item = (id: string) => ({
 function historyHarness(api: (token: string, query: { cursor?: string }) => Promise<any>) {
   const authState = createAuthOwnerState('owner');
   let auth = authState.read();
-  const app = componentHarness(new URL('../src/app/account/generations/page.tsx', import.meta.url), {
+  const app = componentHarness(new URL('../src/app/(app)/account/generations/page.tsx', import.meta.url), {
     ...baseModules, '@/lib/api': { getMyGenerations: api }, '@/lib/auth-context': { useAuth: () => auth },
   });
   return { ...app,
@@ -100,7 +100,7 @@ function detailHarness(api: Record<string, any>) {
   const pushed: string[] = [];
   let failNavigation = false;
   let downloads = 0;
-  const app = componentHarness(new URL('../src/app/generations/[generationId]/page.tsx', import.meta.url), {
+  const app = componentHarness(new URL('../src/app/(app)/generations/[generationId]/page.tsx', import.meta.url), {
     ...baseModules,
     'next/navigation': { useParams: () => ({ generationId: 'private-result' }), useRouter: () => ({ push: (path: string) => { if (failNavigation) { failNavigation = false; throw Error('navigation failed'); } pushed.push(path); } }) },
     '@/lib/api': api, '@/lib/auth-context': { useAuth: () => auth },

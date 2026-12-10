@@ -297,8 +297,8 @@ export const enTranslations = {
     pro_offer_label: '',
     pro_offer_highlight: 'Pro',
     updates_label: 'Updates',
-    updates_hint_home: "Withdrawing a critique takes its Gallery page offline",
-    updates_hint_latest: "Withdrawing a critique takes its Gallery page offline",
+    updates_hint_home: "Prebuilt home, Lens Notes and update pages",
+    updates_hint_latest: "Prebuilt home, Lens Notes and update pages",
     contact_label: 'Contact',
     contact_headline: 'Get in Touch',
 

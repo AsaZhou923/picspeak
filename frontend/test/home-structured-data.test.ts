@@ -70,7 +70,7 @@ test('homepage FAQ schema remains page-owned and includes every supplied questio
 
 test('root and locale home pages server-render schema while the locale layout stays schema-neutral', () => {
   const structuredDataSource = readFrontendSource('src/components/home/HomeStructuredData.tsx');
-  const rootPageSource = readFrontendSource('src/app/page.tsx');
+  const rootPageSource = readFrontendSource('src/app/(app)/page.tsx');
   const localePageSource = readFrontendSource('src/app/[locale]/page.tsx');
   const localeLayoutSource = readFrontendSource('src/app/[locale]/layout.tsx');
   const clientSource = readFrontendSource('src/components/home/HomePageClient.tsx');

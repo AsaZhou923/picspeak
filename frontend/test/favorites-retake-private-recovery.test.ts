@@ -18,7 +18,7 @@ function appFor(kind: 'favorites' | 'retake', api: Record<string, any>) {
   let locale = 'en';
   let translate = t;
   const copy = { steps: ['Original', 'Target', 'Retake', 'Compare'], dimensions: { composition: 'Composition' }, error: 'load-error', retry: 'Retry' };
-  const app = componentHarness(new URL(kind === 'favorites' ? '../src/app/account/favorites/page.tsx' : '../src/app/retake/page.tsx', import.meta.url), {
+  const app = componentHarness(new URL(kind === 'favorites' ? '../src/app/(app)/account/favorites/page.tsx' : '../src/app/(app)/retake/page.tsx', import.meta.url), {
     'next/link': { default: 'Link' }, 'next/image': { default: 'Image' }, 'lucide-react': {},
     '@/lib/auth-context': { useAuth: () => auth },
     '@/lib/i18n': { useI18n: () => ({ t: translate, locale }) },

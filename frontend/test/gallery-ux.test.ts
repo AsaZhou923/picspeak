@@ -72,7 +72,7 @@ test('unavailable storage cannot break live gallery layout selection', () => {
 });
 
 test('loaded gallery cards use the selected grid instead of a fixed responsive layout', () => {
-  const source = readFileSync(new URL('../src/app/gallery/GalleryClientPage.tsx', import.meta.url), 'utf8');
+  const source = readFileSync(new URL('../src/app/(app)/gallery/GalleryClientPage.tsx', import.meta.url), 'utf8');
   assert.match(source, /data-testid="gallery-grid" className=\{`[^`]*galleryGridClassName\(preferences\.columns\)/);
   assert.match(source, /if \(preferencesLoaded\) writeGalleryPreferences\(preferences\)/);
   assert.doesNotMatch(source, /xl:grid-cols-4/);

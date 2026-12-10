@@ -248,9 +248,9 @@ test('blog index keeps static article data server-rendered with a small client v
     path.join(TEST_DIR, '..', 'src', 'app', '[locale]', 'blog', 'BlogViewCount.tsx'),
     'utf8',
   );
-  const defaultPageSource = readFileSync(path.join(TEST_DIR, '..', 'src', 'app', 'blog', 'page.tsx'), 'utf8');
+  const defaultPageSource = readFileSync(path.join(TEST_DIR, '..', 'src', 'app', '(app)', 'blog', 'page.tsx'), 'utf8');
   const defaultPostSource = readFileSync(
-    path.join(TEST_DIR, '..', 'src', 'app', 'blog', '[slug]', 'page.tsx'),
+    path.join(TEST_DIR, '..', 'src', 'app', '(app)', 'blog', '[slug]', 'page.tsx'),
     'utf8',
   );
   const localizedPageSource = readFileSync(path.join(TEST_DIR, '..', 'src', 'app', '[locale]', 'blog', 'page.tsx'), 'utf8');
@@ -276,15 +276,15 @@ test('blog index keeps static article data server-rendered with a small client v
   assert.doesNotMatch(defaultPostSource, /headers\(\)|generateMetadata|BlogPostClient/);
   assert.doesNotMatch(defaultPostSource, /generateStaticParams/);
   assert.equal(
-    existsSync(path.join(TEST_DIR, '..', 'src', 'app', 'blog', '[slug]', 'opengraph-image.tsx')),
+    existsSync(path.join(TEST_DIR, '..', 'src', 'app', '(app)', 'blog', '[slug]', 'opengraph-image.tsx')),
     false,
   );
   assert.match(localizedPageSource, /BlogIndexPageContent/);
 });
 
 test('generate page keeps template copy crawlable through a server SEO fallback', () => {
-  const pageSource = readFileSync(path.join(TEST_DIR, '..', 'src', 'app', 'generate', 'page.tsx'), 'utf8');
-  const clientSource = readFileSync(path.join(TEST_DIR, '..', 'src', 'app', 'generate', 'GeneratePageClient.tsx'), 'utf8');
+  const pageSource = readFileSync(path.join(TEST_DIR, '..', 'src', 'app', '(app)', 'generate', 'page.tsx'), 'utf8');
+  const clientSource = readFileSync(path.join(TEST_DIR, '..', 'src', 'app', '(app)', 'generate', 'GeneratePageClient.tsx'), 'utf8');
   const fallbackSource = readFileSync(
     path.join(TEST_DIR, '..', 'src', 'components', 'generation', 'GenerateSeoFallback.tsx'),
     'utf8',
@@ -375,6 +375,6 @@ test('layout chrome and i18n provider avoid statically bundling full blog posts 
   assert.match(i18nSource, /import\(['"]\.\/i18n-en['"]\)/);
   assert.match(i18nSource, /import\(['"]\.\/i18n-ja['"]\)/);
 
-  const rootLayoutSource = readFileSync(new URL('../src/app/layout.tsx', import.meta.url), 'utf8');
+  const rootLayoutSource = readFileSync(new URL('../src/components/layout/RootDocument.tsx', import.meta.url), 'utf8');
   assert.match(rootLayoutSource, /getInitialTranslations\(initialLocale \?\? 'en'\)/);
 });

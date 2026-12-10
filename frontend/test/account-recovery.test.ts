@@ -115,7 +115,7 @@ test('usage lists exactly the available modes for Guest, Free and Pro in every l
     assert.equal(formatReviewModes(['pro'], t), `Pro · ${dictionary.mode_pro_desc}`);
     assert.equal(formatReviewModes([], t), '');
   }
-  const source = await readFile('src/app/account/usage/page.tsx', 'utf8');
+  const source = await readFile('src/app/(app)/account/usage/page.tsx', 'utf8');
   assert.match(source, /formatReviewModes\(usage\?\.features\.review_modes/);
 });
 
@@ -130,7 +130,7 @@ type Harness = {
 };
 const globals = globalThis as typeof globalThis & { __profileRecoveryHarness: Harness; __ProfileApiError: typeof ProfileApiError };
 globals.__ProfileApiError = ProfileApiError;
-const profileModule = moduleUrl(await readFile('src/app/account/profile/page.tsx', 'utf8'), {
+const profileModule = moduleUrl(await readFile('src/app/(app)/account/profile/page.tsx', 'utf8'), {
   react: moduleUrl(`
     export function useState(initial) {
       const h = globalThis.__profileRecoveryHarness, index = h.cursor++;

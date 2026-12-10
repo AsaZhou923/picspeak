@@ -193,9 +193,9 @@ test('critical frontend paths explicitly report failures to the client error rep
   const cases = [
     ['../src/components/providers/AppErrorBoundary.tsx', /installGlobalClientErrorHandlers\(/],
     ['../src/features/workspace/hooks/useUploadFlow.ts', /reportClientError\(err,\s*\{\s*source:\s*'upload'/],
-    ['../src/app/tasks/[taskId]/page.tsx', /reportClientError\(.*source:\s*'task_polling'/],
-    ['../src/app/generation-tasks/[taskId]/page.tsx', /reportClientError\(err,\s*\{\s*source:\s*'task_polling'/],
-    ['../src/app/payment-success/page.tsx', /reportClientError\(err,\s*\{\s*source:\s*'payment_return'/],
+    ['../src/app/(app)/tasks/[taskId]/page.tsx', /reportClientError\(.*source:\s*'task_polling'/],
+    ['../src/app/(app)/generation-tasks/[taskId]/page.tsx', /reportClientError\(err,\s*\{\s*source:\s*'task_polling'/],
+    ['../src/app/(app)/payment-success/page.tsx', /reportClientError\(err,\s*\{\s*source:\s*'payment_return'/],
   ] as const;
 
   for (const [relativePath, pattern] of cases) {

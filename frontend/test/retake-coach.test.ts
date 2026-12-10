@@ -37,7 +37,7 @@ test('retake entry keeps only completed sources and carries the selected review 
 });
 
 test('normal workspace and retake flow derive the review model from the selected mode while preserving legacy result labels', async () => {
-  const source = await readFile('src/app/workspace/page.tsx', 'utf8');
+  const source = await readFile('src/app/(app)/workspace/page.tsx', 'utf8');
   const modePicker = await readFile('src/features/workspace/components/ModePicker.tsx', 'utf8');
   const settings = await readFile('src/features/workspace/components/WorkspaceSettingsPanel.tsx', 'utf8');
   const header = await readFile('src/components/layout/Header.tsx', 'utf8');
@@ -165,7 +165,7 @@ test('retake progress records remain responsive without forced horizontal scroll
 });
 
 test('review result sends the paired visual target into the existing reference generator', async () => {
-  const source = await readFile('src/app/reviews/[reviewId]/page.tsx', 'utf8');
+  const source = await readFile('src/app/(app)/reviews/[reviewId]/page.tsx', 'utf8');
 
   assert.match(source, /r\.comparison\.visual_reference_prompt/);
   assert.match(source, /r\.comparison\.next_actions/);

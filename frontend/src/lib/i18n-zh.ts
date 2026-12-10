@@ -85,8 +85,8 @@ export const zhTranslations = {
   pro_offer_label: '',
   pro_offer_highlight: 'Pro',
   updates_label: '更新记录',
-  updates_hint_home: "移出长廊后，作品的公开点评页随即下线",
-  updates_hint_latest: "移出长廊后，作品的公开点评页随即下线",
+  updates_hint_home: "三语首页、文章与更新记录预先生成",
+  updates_hint_latest: "三语首页、文章与更新记录预先生成",
   contact_label: '联系',
   contact_headline: '联系我',
 

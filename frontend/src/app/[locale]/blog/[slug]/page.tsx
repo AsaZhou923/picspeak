@@ -2,7 +2,6 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import BlogPostClient from './BlogPostClient';
 import { getBlogPost, getBlogSlugs, getBlogUi, getRelatedBlogPosts } from '@/lib/blog-data';
-import { getInitialTranslations } from '@/lib/i18n-initial';
 import { INDEXABLE_ROBOTS } from '@/lib/seo';
 import { siteConfig } from '@/lib/site';
 import type { Locale } from '@/lib/i18n';
@@ -87,7 +86,6 @@ export default async function BlogPostPage({ params }: Props) {
       post={post}
       relatedPosts={getRelatedBlogPosts(typedLocale, post.slug)}
       ui={getBlogUi(typedLocale)}
-      initialMessages={getInitialTranslations(typedLocale)}
     />
   );
 }

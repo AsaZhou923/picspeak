@@ -43,7 +43,7 @@ function profile(locale: ProfileLocale, plan: Plan | null) {
     '@/features/profile/api': { ProfileApiError: class extends Error {} },
     '@/features/profile/profile-copy': { getProfileCopy },
   };
-  const source = fs.readFileSync(new URL('../src/app/account/profile/page.tsx', import.meta.url), 'utf8');
+  const source = fs.readFileSync(new URL('../src/app/(app)/account/profile/page.tsx', import.meta.url), 'utf8');
   vm.runInNewContext(ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
   }).outputText, { exports: output, AbortController, require: (name: string) => modules[name] });

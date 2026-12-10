@@ -166,7 +166,7 @@ test('regular sitemap keeps Blog aliases out and shares update freshness data', 
 });
 
 test('Asa Zhou author page is crawlable and wired into SEO discovery paths', () => {
-  const authorPageSource = readFileSync(path.join(FRONTEND_DIR, 'src', 'app', 'author', 'asa-zhou', 'page.tsx'), 'utf8');
+  const authorPageSource = readFileSync(path.join(FRONTEND_DIR, 'src', 'app', '(app)', 'author', 'asa-zhou', 'page.tsx'), 'utf8');
   const siteSource = readFileSync(path.join(FRONTEND_DIR, 'src', 'lib', 'site.ts'), 'utf8');
   const sitemapSource = readFileSync(path.join(FRONTEND_DIR, 'src', 'app', 'sitemap.ts'), 'utf8');
   const routeShellSource = readFileSync(path.join(FRONTEND_DIR, 'src', 'lib', 'route-shell.ts'), 'utf8');

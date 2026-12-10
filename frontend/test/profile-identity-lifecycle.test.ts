@@ -19,7 +19,7 @@ function profileHarness() {
   let update = async (nextToken: string, enabled: boolean) => settings(nextToken, enabled);
   const savedSettings = new Map<string, ReturnType<typeof settings>>();
   const auth = authState.read;
-  const app = componentHarness(new URL('../src/app/account/profile/page.tsx', import.meta.url), {
+  const app = componentHarness(new URL('../src/app/(app)/account/profile/page.tsx', import.meta.url), {
     'next/image': { default: 'Image' }, 'next/link': { default: 'Link' }, 'lucide-react': {},
     '@/components/auth/ClerkSignInTrigger': { default: 'SignIn' },
     '@/lib/auth-context': { useAuth: auth }, '@/lib/i18n': { useI18n: () => ({ t: translation, locale }) },

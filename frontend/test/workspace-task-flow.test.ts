@@ -20,7 +20,7 @@ import {
 
 const TEST_DIR = path.dirname(fileURLToPath(import.meta.url));
 const workspacePageSource = readFileSync(
-  path.join(TEST_DIR, '..', 'src', 'app', 'workspace', 'page.tsx'),
+  path.join(TEST_DIR, '..', 'src', 'app', '(app)', 'workspace', 'page.tsx'),
   'utf8'
 );
 

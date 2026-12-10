@@ -134,11 +134,11 @@ test('accessibility and mobile workspace step regressions stay fixed', () => {
   assert.match(uploaderSource, /\{error && \(\s*<div\s+role="alert"/);
   assert.match(uploaderSource, /min-h-6 min-w-6/);
 
-  const retakeSource = readFrontendFile('src/app/retake/page.tsx');
+  const retakeSource = readFrontendFile('src/app/(app)/retake/page.tsx');
   assert.match(retakeSource, /role="status"\s+aria-busy="true"\s+aria-label=\{copy\.loading\}/);
   assert.match(retakeSource, /<span className="sr-only">\{copy\.loading\}<\/span>/);
 
-  const reviewPageSource = readFrontendFile('src/app/reviews/[reviewId]/page.tsx');
+  const reviewPageSource = readFrontendFile('src/app/(app)/reviews/[reviewId]/page.tsx');
   assert.match(reviewPageSource, /const UnavailableHeading = isDemoReview \? 'h2' : 'h1'/);
   assert.match(reviewPageSource, /\{!isDemoReview && <h1 className="sr-only">\{t\('nav_critique'\)\}<\/h1>\}/);
   assert.match(reviewPageSource, /<UnavailableHeading className=/);

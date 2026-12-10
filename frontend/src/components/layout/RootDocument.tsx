@@ -1,14 +1,13 @@
 import type { Metadata } from 'next';
-import { headers } from 'next/headers';
 import localFont from 'next/font/local';
-import '../fonts/latin-extended.css';
-import '../fonts/noto-serif-cjk.css';
-import './globals.css';
+import '../../fonts/latin-extended.css';
+import '../../fonts/noto-serif-cjk.css';
+import '../../app/globals.css';
 import SiteChrome from '@/components/layout/SiteChrome';
 import AppProviders from '@/components/providers/AppProviders';
 import PerformanceTelemetry from '@/components/performance/PerformanceTelemetry';
 import { getInitialTranslations } from '@/lib/i18n-initial';
-import { isSupportedLocale } from '@/lib/locale';
+import type { Locale } from '@/lib/i18n';
 import { HOME_LANGUAGE_ALTERNATES, OPEN_GRAPH_LOCALES } from '@/lib/seo';
 import { siteConfig } from '@/lib/site';
 
@@ -17,7 +16,7 @@ import { siteConfig } from '@/lib/site';
 // and Noto Serif SC/JP unicode-range slices live in ../fonts/noto-serif-cjk.css, so
 // browsers only download non-primary subsets when needed while DM Sans latin preloads.
 const dmSans = localFont({
-  src: '../fonts/dm-sans-latin.woff2',
+  src: '../../fonts/dm-sans-latin.woff2',
   weight: '400 600',
   style: 'normal',
   variable: '--font-sans-latin',
@@ -35,7 +34,7 @@ const dmSans = localFont({
 });
 
 const jetbrainsMono = localFont({
-  src: '../fonts/jetbrains-mono-latin.woff2',
+  src: '../../fonts/jetbrains-mono-latin.woff2',
   weight: '400 500',
   style: 'normal',
   variable: '--font-mono-latin',
@@ -120,10 +119,7 @@ function documentLang(locale: string | null): string {
   return 'en';
 }
 
-export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  const requestHeaders = await headers();
-  const requestLocale = requestHeaders.get('x-picspeak-locale');
-  const initialLocale = isSupportedLocale(requestLocale) ? requestLocale : undefined;
+export default function RootDocument({ children, initialLocale }: { children: React.ReactNode; initialLocale?: Locale }) {
   const lang = documentLang(initialLocale ?? null);
   const enablePerformanceTelemetry =
     process.env.NODE_ENV === 'production' && process.env.VERCEL_ENV === 'production';
@@ -134,6 +130,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       className={`${dmSans.variable} ${jetbrainsMono.variable}`}
       suppressHydrationWarning
     >
+      {/* This component provides the document for both App Router roots. */}
+      {/* eslint-disable-next-line @next/next/no-head-element */}
       <head>
         <meta
           name="google-site-verification"

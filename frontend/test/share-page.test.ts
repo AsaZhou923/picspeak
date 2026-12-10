@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 test('shared review 404 uses revoked-link copy instead of generic retry support text', async () => {
-  const source = await readFile('src/app/share/[shareToken]/page.tsx', 'utf8');
+  const source = await readFile('src/app/(app)/share/[shareToken]/page.tsx', 'utf8');
 
   assert.match(source, /err instanceof ApiException && err\.status === 404/);
   assert.match(source, /分享链接已失效/);

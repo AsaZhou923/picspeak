@@ -90,7 +90,7 @@ test('practice recommendation action copy respects disabled creation', () => {
 });
 
 test('practice page wires recommendation CTA, scene group save, stale-load guard, and localized copy', () => {
-  const source = readFileSync(new URL('../src/app/account/practice/page.tsx', import.meta.url), 'utf8');
+  const source = readFileSync(new URL('../src/app/(app)/account/practice/page.tsx', import.meta.url), 'utf8');
 
   assert.match(source, /createPracticeSession\(\{ \.\.\.payload, idempotency_key: sessionIdempotencyKey \}, token\)/);
   assert.match(source, /router\.push\(`\/workspace\?practice_session_id=\$\{encodeURIComponent\(session\.session_id\)\}`\)/);

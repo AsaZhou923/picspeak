@@ -4,6 +4,7 @@ import { siteConfig } from '@/lib/site';
 import type { Locale } from '@/lib/i18n';
 import { HOME_LANGUAGE_ALTERNATES } from '@/lib/seo';
 import { VALID_LOCALES } from './locales';
+import RootDocument, { metadata as rootMetadata } from '@/components/layout/RootDocument';
 
 export const dynamicParams = false;
 
@@ -145,8 +146,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const meta = LOCALE_META[locale as Locale];
 
   return {
+    ...rootMetadata,
     metadataBase: new URL(siteConfig.url),
-    title: meta.title,
+    title: `${meta.title} | PicSpeak`,
     description: meta.description,
     keywords: meta.keywords,
     applicationName: siteConfig.name,
@@ -202,5 +204,5 @@ export default async function LocaleLayout({ params, children }: Props) {
     notFound();
   }
 
-  return children;
+  return <RootDocument initialLocale={locale as Locale}>{children}</RootDocument>;
 }

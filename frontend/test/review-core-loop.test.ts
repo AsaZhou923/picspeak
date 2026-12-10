@@ -42,7 +42,7 @@ test('review continuation availability is deterministic from structured capabili
 });
 
 test('review first-reading DOM order is photo, result, strongest finding, evidence, then growth loop', async () => {
-  const source = await readFile('src/app/reviews/[reviewId]/page.tsx', 'utf8');
+  const source = await readFile('src/app/(app)/reviews/[reviewId]/page.tsx', 'utf8');
   const photo = source.indexOf('<ReviewPhotoPanel');
   const result = source.indexOf("<ReviewResultHeading className=\"mt-2 text-3xl");
   const strongest = source.indexOf('review-strongest-finding-title');
@@ -59,8 +59,8 @@ test('review first-reading DOM order is photo, result, strongest finding, eviden
 });
 
 test('review secondary tools keep quick actions visible and mount export only after expansion', async () => {
-  const source = await readFile('src/app/reviews/[reviewId]/page.tsx', 'utf8');
-  const accountReviews = await readFile('src/app/account/reviews/page.tsx', 'utf8');
+  const source = await readFile('src/app/(app)/reviews/[reviewId]/page.tsx', 'utf8');
+  const accountReviews = await readFile('src/app/(app)/account/reviews/page.tsx', 'utf8');
   const ownerTools = await readFile('src/features/reviews/components/ReviewOwnerTools.tsx', 'utf8');
   const organizationPanel = await readFile('src/features/reviews/components/ReviewOrganizationPanel.tsx', 'utf8');
   const growthLoopPanel = await readFile('src/features/reviews/components/ReviewGrowthLoopPanel.tsx', 'utf8');
@@ -102,7 +102,7 @@ test('review score controls use native buttons with focus and touch-readable des
 });
 
 test('review transitions preserve analytics metadata and source-review query continuity', async () => {
-  const source = await readFile('src/app/reviews/[reviewId]/page.tsx', 'utf8');
+  const source = await readFile('src/app/(app)/reviews/[reviewId]/page.tsx', 'utf8');
 
   assert.match(source, /trackProductEvent\('next_shoot_action_clicked'/);
   assert.match(source, /trigger: practiceKind === 'edit_revision' \? 'edited_photo_panel' : 'new_photo_panel'/);
@@ -115,7 +115,7 @@ test('review transitions preserve analytics metadata and source-review query con
 });
 
 test('practice results link back to the saved practice record', async () => {
-  const source = await readFile('src/app/reviews/[reviewId]/page.tsx', 'utf8');
+  const source = await readFile('src/app/(app)/reviews/[reviewId]/page.tsx', 'utf8');
   const practiceRecord = source.indexOf('practiceRecordHref && (');
   const goalComparison = source.indexOf('{isGoalPracticeReview && r.comparison && (');
 
@@ -127,7 +127,7 @@ test('practice results link back to the saved practice record', async () => {
 
 test('retake surfaces expose original, target, retake, compare and visible trend labels', async () => {
   const [page, comparison, copy] = await Promise.all([
-    readFile('src/app/retake/page.tsx', 'utf8'),
+    readFile('src/app/(app)/retake/page.tsx', 'utf8'),
     readFile('src/features/reviews/components/RetakeComparisonPanel.tsx', 'utf8'),
     readFile('src/lib/retake-coach-copy.ts', 'utf8'),
   ]);

@@ -6,7 +6,7 @@ import ts from 'typescript';
 import * as generationRequest from '../src/features/generations/generation-request.ts';
 
 const compiled = ts.transpileModule(
-  fs.readFileSync(new URL('../src/app/generate/GeneratePageClient.tsx', import.meta.url), 'utf8'),
+  fs.readFileSync(new URL('../src/app/(app)/generate/GeneratePageClient.tsx', import.meta.url), 'utf8'),
   { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } },
 ).outputText;
 

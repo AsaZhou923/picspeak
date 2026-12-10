@@ -26,19 +26,19 @@ function readText(filePath: string): string {
 }
 
 test('layout.tsx self-hosts Latin fonts with next/font/local and imports extended & CJK stylesheets', () => {
-  const layout = readText(path.join(FRONTEND_DIR, 'src', 'app', 'layout.tsx'));
+  const layout = readText(path.join(FRONTEND_DIR, 'src', 'components', 'layout', 'RootDocument.tsx'));
 
   assert.match(layout, /import localFont from ['"]next\/font\/local['"]/);
   assert.doesNotMatch(layout, /next\/font\/google/);
-  assert.match(layout, /import ['"]\.\.\/fonts\/latin-extended\.css['"]/);
-  assert.match(layout, /import ['"]\.\.\/fonts\/noto-serif-cjk\.css['"]/);
+  assert.match(layout, /import ['"]\.\.\/\.\.\/fonts\/latin-extended\.css['"]/);
+  assert.match(layout, /import ['"]\.\.\/\.\.\/fonts\/noto-serif-cjk\.css['"]/);
 
-  assert.match(layout, /src:\s*['"]\.\.\/fonts\/dm-sans-latin\.woff2['"]/);
+  assert.match(layout, /src:\s*['"]\.\.\/\.\.\/fonts\/dm-sans-latin\.woff2['"]/);
   assert.match(layout, /variable:\s*['"]--font-sans-latin['"]/);
   assert.match(layout, /prop:\s*['"]font-family['"],\s*value:\s*["']'DM Sans'["']/);
   assert.match(layout, /preload:\s*true/);
 
-  assert.match(layout, /src:\s*['"]\.\.\/fonts\/jetbrains-mono-latin\.woff2['"]/);
+  assert.match(layout, /src:\s*['"]\.\.\/\.\.\/fonts\/jetbrains-mono-latin\.woff2['"]/);
   assert.match(layout, /variable:\s*['"]--font-mono-latin['"]/);
   assert.match(layout, /prop:\s*['"]font-family['"],\s*value:\s*["']'JetBrains Mono'["']/);
   assert.match(layout, /preload:\s*false/);

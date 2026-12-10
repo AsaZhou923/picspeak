@@ -117,7 +117,7 @@ test('pending portal and checkout actions are disabled to prevent repeated click
 });
 
 test('the usage page connects the billing control to the server response and portal handler', async () => {
-  const page = await readFile(new URL('../src/app/account/usage/page.tsx', import.meta.url), 'utf8');
+  const page = await readFile(new URL('../src/app/(app)/account/usage/page.tsx', import.meta.url), 'utf8');
   assert.match(page, /<UsageBillingActions\s+t=\{t\}\s+usage=\{usage\}/);
   assert.match(page, /onManageSubscription=\{handleManageSubscription\}/);
   assert.match(page, /const response: BillingPortalResponse = await getBillingPortal\(token\)/);

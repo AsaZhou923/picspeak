@@ -21,7 +21,7 @@ test('profile copy is local to the feature and covers three languages', () => {
 
 test('public profile page does not render notes, tags, exif, clerk, email or internal user ids', async () => {
   const [page, helper] = await Promise.all([
-    readFile('src/app/u/[publicProfileId]/page.tsx', 'utf8'),
+    readFile('src/app/(app)/u/[publicProfileId]/page.tsx', 'utf8'),
     readFile('src/features/profile/api.ts', 'utf8'),
   ]);
 
@@ -33,8 +33,8 @@ test('public profile page does not render notes, tags, exif, clerk, email or int
 
 test('account profile page uses an explicit owner toggle before publishing', async () => {
   const [accountSource, publicSource] = await Promise.all([
-    readFile('src/app/account/profile/page.tsx', 'utf8'),
-    readFile('src/app/u/[publicProfileId]/page.tsx', 'utf8'),
+    readFile('src/app/(app)/account/profile/page.tsx', 'utf8'),
+    readFile('src/app/(app)/u/[publicProfileId]/page.tsx', 'utf8'),
   ]);
 
   assert.match(accountSource, /updateMyProfileSettings\(token, enabled\)/);
@@ -46,8 +46,8 @@ test('account profile page uses an explicit owner toggle before publishing', asy
 
 test('profile pages support stale-request cancellation, pagination and clipboard failure feedback', async () => {
   const [accountSource, publicSource, copySource] = await Promise.all([
-    readFile('src/app/account/profile/page.tsx', 'utf8'),
-    readFile('src/app/u/[publicProfileId]/page.tsx', 'utf8'),
+    readFile('src/app/(app)/account/profile/page.tsx', 'utf8'),
+    readFile('src/app/(app)/u/[publicProfileId]/page.tsx', 'utf8'),
     readFile('src/features/profile/profile-copy.ts', 'utf8'),
   ]);
 
@@ -106,8 +106,8 @@ test('public profile metadata gives real profiles their own canonical and keeps 
 
 test('public profile layout returns a real 404 for missing profiles and the page separates missing from temporary failures (#61)', async () => {
   const [layout, page] = await Promise.all([
-    readFile('src/app/u/[publicProfileId]/layout.tsx', 'utf8'),
-    readFile('src/app/u/[publicProfileId]/page.tsx', 'utf8'),
+    readFile('src/app/(app)/u/[publicProfileId]/layout.tsx', 'utf8'),
+    readFile('src/app/(app)/u/[publicProfileId]/page.tsx', 'utf8'),
   ]);
   assert.match(layout, /export async function generateMetadata/);
   assert.match(layout, /lookup\.state === 'missing'\) notFound\(\)/);
@@ -121,7 +121,7 @@ test('public profile layout returns a real 404 for missing profiles and the page
 });
 
 test('noindex share pages do not inherit the homepage canonical (#61)', async () => {
-  const shareLayout = await readFile('src/app/share/[shareToken]/layout.tsx', 'utf8');
+  const shareLayout = await readFile('src/app/(app)/share/[shareToken]/layout.tsx', 'utf8');
   assert.match(shareLayout, /alternates: null/);
   assert.match(shareLayout, /robots: NO_INDEX_ROBOTS/);
 });

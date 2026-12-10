@@ -2,8 +2,7 @@ import { headers } from 'next/headers';
 import { HomePageContent } from '@/components/home/HomePageClient';
 import { HomeSeoFallback } from '@/components/home/HomeSeoFallback';
 import HomeStructuredData from '@/components/home/HomeStructuredData';
-import { I18nProvider, type Locale } from '@/lib/i18n';
-import { getInitialTranslations } from '@/lib/i18n-initial';
+import type { Locale } from '@/lib/i18n';
 import { isSupportedLocale } from '@/lib/locale';
 
 export default async function HomePage() {
@@ -12,10 +11,10 @@ export default async function HomePage() {
   const locale: Locale = isSupportedLocale(requestLocale) ? requestLocale : 'en';
 
   return (
-    <I18nProvider initialLocale={locale} initialMessages={getInitialTranslations(locale)}>
+    <>
       <HomeStructuredData locale={locale} />
       <HomeSeoFallback locale={locale} />
       <HomePageContent />
-    </I18nProvider>
+    </>
   );
 }

@@ -51,7 +51,7 @@ function harness(create: (payload: any, token: string) => Promise<any>, initialO
   };
   for (const name of ['QuotaModal', 'QuotaBanner', 'RetakeWorkspaceIntro', 'WorkspaceSettingsPanel', 'WorkspaceSubmitPanel']) modules[`@/features/workspace/components/${name}`] = { [name]: name };
   for (const [path, name] of [['upload/ImageUploader', 'ImageUploader'], ['ui/LoadingSpinner', 'LoadingSpinner'], ['marketing/ProPromoCard', 'ProPromoCard']]) modules[`@/components/${path}`] = { default: name };
-  const app = componentHarness(new URL('../src/app/workspace/page.tsx', import.meta.url), modules);
+  const app = componentHarness(new URL('../src/app/(app)/workspace/page.tsx', import.meta.url), modules);
   const render = () => app.render();
   const submit = () => app.nodes((node) => node.type === 'WorkspaceSubmitPanel')[0].props.onSubmit();
   return { ...app, render, submit, pushed, replaced, usageRefreshCalls, get owner() { return authState.owner; }, get stage() { return stage; },

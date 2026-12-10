@@ -160,6 +160,72 @@ after(async () => {
   }
 });
 
+test('fixed-language public pages are prerendered while negotiated and private pages remain dynamic', () => {
+  const manifest = JSON.parse(
+    readFileSync(path.join(FRONTEND_DIR, '.next', 'prerender-manifest.json'), 'utf8'),
+  );
+
+  for (const { locale } of LOCALE_CASES) {
+    for (const suffix of ['', '/blog', `/blog/${ARTICLE_SLUG}`, '/updates']) {
+      const pathname = `/${locale}${suffix}`;
+      assert.ok(Object.hasOwn(manifest.routes, pathname), `${pathname} must have prerendered HTML`);
+    }
+  }
+
+  for (const pathname of ['/', '/workspace', '/account/usage', '/account/notifications', '/gallery', '/retake', '/generate']) {
+    assert.ok(!Object.hasOwn(manifest.routes, pathname), `${pathname} must retain request-time behavior`);
+  }
+  for (const pathname of Object.keys(manifest.routes)) {
+    assert.doesNotMatch(pathname, /^\/(?:share|u|tasks|generation-tasks|generations|gallery)\//);
+    assert.ok(
+      !pathname.startsWith('/reviews/') || pathname === `/reviews/${DEMO_REVIEW_ID}`,
+      `Private critique must not be prerendered: ${pathname}`,
+    );
+  }
+});
+
+for (const { locale, documentLang } of LOCALE_CASES) {
+  test(`${locale} static pages keep the path language with conflicting cookies and request headers`, async () => {
+    const conflictingLocale = locale === 'ja' ? 'zh' : 'ja';
+    for (const suffix of ['', '/blog', `/blog/${ARTICLE_SLUG}`, '/updates']) {
+      const pathname = `/${locale}${suffix}`;
+      const responses = await Promise.all([
+        fetch(`${baseUrl}${pathname}`, {
+          headers: {
+            cookie: `picspeak-locale=${conflictingLocale}`,
+            'accept-language': conflictingLocale,
+            'x-picspeak-locale': conflictingLocale,
+          },
+        }),
+        fetch(`${baseUrl}${pathname}`, { headers: { 'accept-language': locale } }),
+      ]);
+      const html = [];
+      for (const response of responses) {
+        assert.equal(response.status, 200, pathname);
+        assert.doesNotMatch(response.headers.get('cache-control') ?? '', /\bprivate\b|\bno-store\b/, pathname);
+        const body = await response.text();
+        assert.match(body, new RegExp(`<html[^>]+lang="${documentLang}"`), pathname);
+        assert.equal(new URL(metadataUrl(body, 'rel', 'canonical'), baseUrl).pathname, pathname);
+        html.push(body);
+      }
+      assert.equal(html[0], html[1], `${pathname} HTML must not depend on identity or language headers`);
+    }
+  });
+}
+
+test('unprefixed home keeps request language negotiation and private caching', async () => {
+  for (const { locale, documentLang } of LOCALE_CASES) {
+    const response = await fetch(`${baseUrl}/`, {
+      headers: { cookie: `picspeak-locale=${locale}`, 'accept-language': 'en' },
+    });
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('cache-control') ?? '', /\bprivate\b/);
+    assert.match(response.headers.get('cache-control') ?? '', /\bno-store\b/);
+    assert.doesNotMatch(response.headers.get('cache-control') ?? '', /\bpublic\b|\bs-maxage\b/);
+    assert.match(await response.text(), new RegExp(`<html[^>]+lang="${documentLang}"`));
+  }
+});
+
 test('unprefixed Blog aliases redirect privately and preserve the full query string', async () => {
   const indexResponse = await fetch(
     `${baseUrl}/blog?utm_source=review&tag=portrait&tag=light`,
@@ -517,16 +583,14 @@ test('production HTML preserves font CSS variables, marks DM Sans for preload, a
   const fontManifest = JSON.parse(
     readFileSync(path.join(FRONTEND_DIR, '.next', 'server', 'next-font-manifest.json'), 'utf8'),
   );
-  const layoutPreloads = Object.entries(fontManifest.app ?? {}).find(([entry]) =>
-    entry.replaceAll('\\', '/').endsWith('/src/app/layout'),
-  )?.[1];
+  const fontEntries = Object.values(fontManifest.app ?? {});
   // Local Windows builds can emit an empty app font manifest, so Next.js sends no preload there.
-  if (layoutPreloads !== undefined || process.platform !== 'win32') {
-    assert.ok(layoutPreloads, 'Expected root layout font preloads in next-font-manifest.json');
-    const preloadFiles = layoutPreloads.filter((file) => file.endsWith('.woff2'));
-    assert.equal(preloadFiles.length, 1, `Expected exactly DM Sans to preload, got ${preloadFiles}`);
-    const expectedPreload = `/_next/${preloadFiles[0]}`;
-    assert.equal(expectedPreload, preloadedLatinMatch[0], 'Preloaded font should be the DM Sans face');
+  if (fontEntries.length || process.platform !== 'win32') {
+    const expectedPreload = preloadedLatinMatch[0];
+    assert.ok(
+      fontEntries.some((files) => files.includes(expectedPreload.slice('/_next/'.length))),
+      'Expected the rendered DM Sans preload in the App Router font manifest',
+    );
     const linkHeader = response.headers.get('link') ?? '';
     const preloadTags = html.match(/<link[^>]+rel="preload"[^>]*>/gi) ?? [];
     const isPreloaded = (value) =>

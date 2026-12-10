@@ -137,10 +137,10 @@ test('gallery sitemap lists only valid review ids with escaped absolute URLs', (
 });
 
 test('gallery detail page is indexable only through the approved Gallery channel', () => {
-  const page = source('src', 'app', 'gallery', '[reviewId]', 'page.tsx');
+  const page = source('src', 'app', '(app)', 'gallery', '[reviewId]', 'page.tsx');
   const server = source('src', 'lib', 'gallery-review-server.ts');
-  const shareLayout = source('src', 'app', 'share', '[shareToken]', 'layout.tsx');
-  const reviewLayout = source('src', 'app', 'reviews', '[reviewId]', 'layout.tsx');
+  const shareLayout = source('src', 'app', '(app)', 'share', '[shareToken]', 'layout.tsx');
+  const reviewLayout = source('src', 'app', '(app)', 'reviews', '[reviewId]', 'layout.tsx');
 
   assert.match(page, /isIndexableGalleryReview\(review\) \? INDEXABLE_ROBOTS : NO_INDEX_ROBOTS/);
   assert.match(page, /singlePageAlternates\(path\)/);
@@ -154,7 +154,7 @@ test('gallery detail page is indexable only through the approved Gallery channel
 
 test('gallery detail pages are discoverable through cards, robots and cache rules', () => {
   const card = source('src', 'components', 'gallery', 'GalleryCard.tsx');
-  const clientPage = source('src', 'app', 'gallery', 'GalleryClientPage.tsx');
+  const clientPage = source('src', 'app', '(app)', 'gallery', 'GalleryClientPage.tsx');
   const robots = source('src', 'app', 'robots.ts');
   const nextConfig = source('next.config.mjs');
   const localizedSources = nextConfig.match(/const localizedPublicPageSources = \[([\s\S]*?)\];/)?.[1] ?? '';
@@ -166,8 +166,8 @@ test('gallery detail pages are discoverable through cards, robots and cache rule
   assert.match(nextConfig, /const revocablePublicPageHeaders = \[\s*\{ key: 'Cache-Control', value: 'private, no-store, max-age=0' \}/);
   assert.doesNotMatch(localizedSources, /reviewId/);
   assert.doesNotMatch(localizedSources, /photo-critique/);
-  assert.match(source('src', 'app', 'gallery', '[reviewId]', 'page.tsx'), /export const dynamic = 'force-dynamic';/);
-  assert.match(source('src', 'app', 'photo-critique', '[topic]', 'page.tsx'), /export const dynamic = 'force-dynamic';/);
+  assert.match(source('src', 'app', '(app)', 'gallery', '[reviewId]', 'page.tsx'), /export const dynamic = 'force-dynamic';/);
+  assert.match(source('src', 'app', '(app)', 'photo-critique', '[topic]', 'page.tsx'), /export const dynamic = 'force-dynamic';/);
 });
 
 test('public critique view hides withdrawn critiques and keeps owner actions visible', () => {

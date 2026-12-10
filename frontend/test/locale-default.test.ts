@@ -99,9 +99,14 @@ test('route-root guard rejects invalid locale-shaped paths without blocking app 
   assert.equal(hasKnownAppPath('/__clerk/v1/client'), true);
 
   const appDirectory = path.join(TEST_DIR, '..', 'src', 'app');
-  const topLevelRouteDirectories = readdirSync(appDirectory, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && entry.name !== '[locale]')
-    .map((entry) => entry.name);
+  function routeDirectories(directory: string): string[] {
+    return readdirSync(directory, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && entry.name !== '[locale]')
+      .flatMap((entry) => entry.name.startsWith('(') && entry.name.endsWith(')')
+        ? routeDirectories(path.join(directory, entry.name))
+        : [entry.name]);
+  }
+  const topLevelRouteDirectories = routeDirectories(appDirectory);
 
   for (const routeRoot of topLevelRouteDirectories) {
     assert.ok(APP_ROUTE_ROOTS.has(routeRoot), `${routeRoot} must be allowed by the route-root guard`);

@@ -139,10 +139,10 @@ const _creditsTable: GenerationCreditsTable = {
   },
 };
 
-const generatePageSource = readFileSync(new URL('../../app/generate/GeneratePageClient.tsx', import.meta.url), 'utf8');
+const generatePageSource = readFileSync(new URL('../../app/(app)/generate/GeneratePageClient.tsx', import.meta.url), 'utf8');
 const generateFormSource = readFileSync(new URL('./components/GenerateFormPanel.tsx', import.meta.url), 'utf8');
-const generationTaskSource = readFileSync(new URL('../../app/generation-tasks/[taskId]/page.tsx', import.meta.url), 'utf8');
-const generationDetailSource = readFileSync(new URL('../../app/generations/[generationId]/page.tsx', import.meta.url), 'utf8');
+const generationTaskSource = readFileSync(new URL('../../app/(app)/generation-tasks/[taskId]/page.tsx', import.meta.url), 'utf8');
+const generationDetailSource = readFileSync(new URL('../../app/(app)/generations/[generationId]/page.tsx', import.meta.url), 'utf8');
 
 test('generation create contract includes async task handoff fields', () => {
   assert.equal(_request.async, true);

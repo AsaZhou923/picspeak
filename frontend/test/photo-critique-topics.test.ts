@@ -87,7 +87,7 @@ test('topic helpers resolve paths and locale fallbacks', () => {
 });
 
 test('topic pages are indexable, rendered fresh, listed, mirrored and linked', () => {
-  const page = source('src', 'app', 'photo-critique', '[topic]', 'page.tsx');
+  const page = source('src', 'app', '(app)', 'photo-critique', '[topic]', 'page.tsx');
   const view = source('src', 'components', 'topics', 'PhotoCritiqueTopicView.tsx');
   const sitemap = source('src', 'app', 'sitemap.ts');
   const nextConfig = source('next.config.mjs');

@@ -171,7 +171,7 @@ test('ReviewActionBar renders Delete critique only for owner views and never on 
 
   const [galleryView, sharePage] = await Promise.all([
     readFile(new URL('../src/components/gallery/PublicGalleryReviewView.tsx', import.meta.url), 'utf8'),
-    readFile(new URL('../src/app/share/[shareToken]/page.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../src/app/(app)/share/[shareToken]/page.tsx', import.meta.url), 'utf8'),
   ]);
   assert.doesNotMatch(galleryView, /deleteReview|delete_review_action|DeleteConfirmDialog/);
   assert.doesNotMatch(sharePage, /deleteReview|delete_review_action|DeleteConfirmDialog/);
@@ -249,7 +249,7 @@ test('account review history deletes a critique after confirmation and removes i
     review_id: id, photo_id: `photo-${id}`, created_at: '2026-10-20T00:00:00Z',
     image_type: 'landscape', final_score: 7.5, status: 'SUCCEEDED', mode: 'flash', tags: [], note: '',
   });
-  const app = componentHarness(new URL('../src/app/account/reviews/page.tsx', import.meta.url), {
+  const app = componentHarness(new URL('../src/app/(app)/account/reviews/page.tsx', import.meta.url), {
     'next/link': { default: 'Link' }, 'lucide-react': {},
     'next/navigation': { useRouter: () => ({ replace() {} }), usePathname: () => '/account/reviews', useSearchParams: () => new URLSearchParams() },
     '@/lib/auth-context': { useAuth: () => auth },
@@ -307,7 +307,7 @@ test('generation detail deletes image after confirmation and navigates back to g
   let refreshed = 0;
   let failDelete = false;
 
-  const app = componentHarness(new URL('../src/app/generations/[generationId]/page.tsx', import.meta.url), {
+  const app = componentHarness(new URL('../src/app/(app)/generations/[generationId]/page.tsx', import.meta.url), {
     'next/image': { default: 'Image' },
     'next/link': { default: 'Link' },
     'next/navigation': {
@@ -376,7 +376,7 @@ test('generation history deletes an item after confirmation and ignores stale co
     quality: 'low', size: '1024x1024', credits_charged: 1, created_at: '2026-10-20T00:00:00Z',
   });
 
-  const app = componentHarness(new URL('../src/app/account/generations/page.tsx', import.meta.url), {
+  const app = componentHarness(new URL('../src/app/(app)/account/generations/page.tsx', import.meta.url), {
     'next/image': { default: 'Image' },
     'next/link': { default: 'Link' },
     'lucide-react': {},

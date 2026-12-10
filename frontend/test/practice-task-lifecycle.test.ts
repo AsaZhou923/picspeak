@@ -135,7 +135,7 @@ const history = (id: string) => ({ review_id: id, status: 'SUCCEEDED', photo_url
 const review = (id: string) => ({ review_id: id, result: { scores: {}, suggestions: [{ detail: `Suggested goal ${id}`, dimension: 'lighting' }] } });
 const template = { template_id: 'edge', title: 'Separate edges', goal_example: 'Keep the red subject clear of the edge', dimension: 'composition', success_criteria: [{ key: 'edge', label: 'The subject is separated' }] };
 const practiceFile = '../src/features/practice/components/PracticeStartPanel.tsx';
-const taskFile = '../src/app/tasks/[taskId]/page.tsx';
+const taskFile = '../src/app/(app)/tasks/[taskId]/page.tsx';
 const textarea = (app: ReturnType<typeof harness>) => app.find((node) => node.type === 'textarea');
 const selector = (app: ReturnType<typeof harness>) => app.find((node) => node.props?.id === 'practice-original');
 const templateSelect = (app: ReturnType<typeof harness>) => app.find((node) => node.type === 'select' && Array.isArray(node.props?.children) && node.props.children[0]?.props?.value === '');
@@ -336,7 +336,7 @@ test('revisiting a completed task schedules its result and leaving cancels the p
 });
 
 test('practice page keeps the draft panel mounted throughout localized guidance refresh and failure', async () => {
-  const app = harness('../src/app/account/practice/page.tsx', {
+  const app = harness('../src/app/(app)/account/practice/page.tsx', {
     '@/features/practice/components/PracticeStartPanel': { __esModule: true, default: 'PracticeStartPanel' },
     '@/features/practice/usePracticeEnabled': { usePracticeEnabled: () => true },
     '@/features/practice/guidance': {
@@ -359,7 +359,7 @@ test('practice page keeps the draft panel mounted throughout localized guidance 
 
 
 test('practice account identity keys reset all private history and draft state, not locale changes', () => {
-  const app = harness('../src/app/account/practice/page.tsx');
+  const app = harness('../src/app/(app)/account/practice/page.tsx');
   assert.equal(app.render().key, 'user-a');
   app.setLocale('ja');
   assert.equal(app.render().key, 'user-a');
@@ -410,7 +410,7 @@ test('same-owner token refresh does not cancel a completed review while changing
 
 
 function practiceAccountHarness() {
-  const app = harness('../src/app/account/practice/page.tsx', {
+  const app = harness('../src/app/(app)/account/practice/page.tsx', {
     '@/features/practice/components/PracticeStartPanel': { __esModule: true, default: 'PracticeStartPanel' },
     '@/features/practice/usePracticeEnabled': { usePracticeEnabled: () => true },
     '@/features/practice/guidance': {

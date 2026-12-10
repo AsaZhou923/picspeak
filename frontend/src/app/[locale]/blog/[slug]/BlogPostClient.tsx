@@ -9,8 +9,7 @@ import { getBlogReferences } from '@/lib/blog-references';
 import { formatBlogViewCount, shouldTrackBlogView } from '@/lib/blog-view-stats';
 import { getBlogWorkspaceCta, type ContentConversionEntrypoint } from '@/lib/content-conversion';
 import { PHOTO_CRITIQUE_TOPICS, getPhotoCritiqueTopicPath } from '@/content/topics/photo-critique-topics';
-import { I18nProvider, type Locale } from '@/lib/i18n';
-import type { TranslationDictionary } from '@/lib/i18n-en';
+import type { Locale } from '@/lib/i18n';
 import { serializeJsonLd } from '@/lib/json-ld';
 import { markProductAttributionSource, trackProductEvent } from '@/lib/product-analytics';
 import { buildBlogBreadcrumbJsonLd, buildBlogPostingJsonLd } from '@/lib/seo';
@@ -37,7 +36,7 @@ const TRUST_COPY: Record<Locale, { by: string; policy: string; sources: string; 
   },
 };
 
-function BlogPostContent({
+export default function BlogPostClient({
   locale,
   post,
   relatedPosts,
@@ -332,33 +331,5 @@ function BlogPostContent({
         </div>
       </article>
     </>
-  );
-}
-
-export default function BlogPostClient({
-  locale,
-  post,
-  relatedPosts,
-  ui,
-  initialMessages,
-}: {
-  locale: Locale;
-  post: BlogPost;
-  relatedPosts: BlogPost[];
-  ui: BlogUiCopy;
-  initialMessages: TranslationDictionary;
-}) {
-  return (
-    <I18nProvider
-      initialLocale={locale}
-      initialMessages={initialMessages}
-    >
-      <BlogPostContent
-        locale={locale}
-        post={post}
-        relatedPosts={relatedPosts}
-        ui={ui}
-      />
-    </I18nProvider>
   );
 }

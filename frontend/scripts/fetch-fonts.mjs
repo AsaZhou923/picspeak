@@ -208,7 +208,7 @@ export function renderLatinExtendedStylesheet(families) {
   const header = [
     '/*',
     ' * Self-hosted non-Latin unicode-range subsets for DM Sans & JetBrains Mono.',
-    ' * Primary `latin` subsets are loaded via next/font/local in src/app/layout.tsx',
+    ' * Primary `latin` subsets are loaded via next/font/local in src/components/layout/RootDocument.tsx',
     ' * (DM Sans preloaded; JetBrains Mono deferred). These companion @font-face rules',
     ' * share the same font-family names so extended-Latin, Cyrillic, Greek and Vietnamese',
     ' * glyphs load on demand without preloading or falling back to Arial.',
