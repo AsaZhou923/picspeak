@@ -103,7 +103,9 @@ test('AI search surfaces agree on Guest allowance, retained originals and the Pr
     assert.match(text, /150 critiques/);
     assert.match(text, /2 per minute until the next UTC month/);
     assert.match(text, /monthly critique total remains unlimited/);
-    assert.match(text, /originals while subscribed/);
+    assert.match(text, /originals while active/);
+    assert.match(text, /30-day one-time pass with no auto-renewal/);
+    assert.doesNotMatch(text, /WeChat Pay|Alipay/);
     assert.doesNotMatch(text, /Guest: 3|3 critiques per day/);
   }
 });

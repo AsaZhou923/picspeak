@@ -5,6 +5,7 @@ import { ArrowRight, Settings2, Sparkles, Ticket } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import ClerkSignInTrigger from '@/components/auth/ClerkSignInTrigger';
 import ActivationCodeModal from '@/components/billing/ActivationCodeModal';
+import { formatUserFacingError } from '@/lib/error-utils';
 import { useAuth } from '@/lib/auth-context';
 import { useI18n } from '@/lib/i18n';
 import { CN_PRO_CHECKOUT_TIP, startProCheckout } from '@/lib/pro-checkout';
@@ -65,7 +66,7 @@ function getPromoCopy(locale: 'zh' | 'en' | 'ja'): LocalePromoCopy {
         workspace: {
           default: {
             title: workspaceTrigger.title,
-            body: `${workspaceTrigger.body} Pro 为 $3.99 一次性开通 30 天，不会自动续费，支持微信 / 支付宝；到期后可再次购买。`,
+            body: workspaceTrigger.body,
           },
           pro: {
             title: '你的 Pro 已开通',
@@ -75,7 +76,7 @@ function getPromoCopy(locale: 'zh' | 'en' | 'ja'): LocalePromoCopy {
         gallery: {
           default: {
             title: usageTrigger.title,
-            body: `${usageTrigger.body} Pro 为 $3.99 一次性开通 30 天，不会自动续费，支持微信 / 支付宝；到期后可再次购买。`,
+            body: usageTrigger.body,
           },
           pro: {
             title: '你的 Pro 已开通',
@@ -85,7 +86,7 @@ function getPromoCopy(locale: 'zh' | 'en' | 'ja'): LocalePromoCopy {
         usage: {
           default: {
             title: usageTrigger.title,
-            body: `${usageTrigger.body} Pro 为 $3.99 一次性开通 30 天，不会自动续费，支持微信 / 支付宝；到期后可再次购买。`,
+            body: usageTrigger.body,
           },
           pro: {
             title: '当前账号已是 Pro',
@@ -95,7 +96,7 @@ function getPromoCopy(locale: 'zh' | 'en' | 'ja'): LocalePromoCopy {
         review: {
           default: {
             title: reviewTrigger.title,
-            body: `${reviewTrigger.body} Pro 为 $3.99 一次性开通 30 天，不会自动续费，支持微信 / 支付宝；到期后可再次购买。`,
+            body: reviewTrigger.body,
           },
           pro: {
             title: '这次点评，也留在你的摄影记录里',
@@ -113,15 +114,15 @@ function getPromoCopy(locale: 'zh' | 'en' | 'ja'): LocalePromoCopy {
     price: isJa ? '$3.99 / 月' : '$3.99 / month',
     oldPrice: '',
     footnote: isJa
-      ? '契約中の全履歴と元写真、月間上限のない講評、優先処理、毎月の AI image credits が含まれます。'
-      : 'Includes full history and originals while subscribed, critiques without a monthly limit, priority processing, and monthly AI image credits.',
+      ? '毎月自動更新され、いつでも解約できます。購入の可否と合計額は決済画面でご確認ください。'
+      : 'Renews monthly. Cancel anytime. Check availability and your final total at checkout.',
     features: proFeatures,
     guestCta: isJa ? 'まず無料登録またはサインイン' : 'Start with a Free account',
     freeCta: isJa ? '今すぐ Pro にアップグレード' : 'Upgrade to Pro now',
     proCta: isJa ? 'サブスクリプションを管理' : 'Manage subscription',
     proStatus: isJa ? '現在の契約は Pro プランです' : 'Your subscription is already on the Pro plan',
-    activationCta: '',
-    activationRenewCta: '',
+    activationCta: isJa ? 'コードを入力' : 'Redeem a Pro code',
+    activationRenewCta: isJa ? '新しいコードを入力' : 'Redeem another Pro code',
     scenes: {
       workspace: {
         default: { title: workspaceTrigger.title, body: workspaceTrigger.body },
@@ -196,8 +197,8 @@ export default function ProPromoCard({
     setCheckoutLoading(true);
     try {
       await startProCheckout(ensureToken, locale);
-    } catch {
-      window.alert(t('usage_checkout_unavailable'));
+    } catch (err) {
+      window.alert(formatUserFacingError(t, err, t('usage_checkout_unavailable')));
     } finally {
       setCheckoutLoading(false);
     }
@@ -259,15 +260,13 @@ export default function ProPromoCard({
                 {copy.proCta}
                 <ArrowRight size={14} />
               </Link>
-              {locale === 'zh' && (
-                <button
-                  type="button"
-                  onClick={() => setActivationOpen(true)}
-                  className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-full border border-border-subtle px-5 py-3 text-sm font-medium text-ink transition-colors hover:border-gold/30 hover:text-gold"
-                >
-                  {copy.activationRenewCta}
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => setActivationOpen(true)}
+                className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-full border border-border-subtle px-5 py-3 text-sm font-medium text-ink transition-colors hover:border-gold/30 hover:text-gold"
+              >
+                {copy.activationRenewCta}
+              </button>
             </>
           ) : (
             <div className="mt-5">
@@ -293,15 +292,13 @@ export default function ProPromoCard({
                   <ArrowRight size={14} />
                 </button>
               )}
-              {locale === 'zh' && (
-                <button
-                  type="button"
-                  onClick={() => setActivationOpen(true)}
-                  className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-full border border-border-subtle px-5 py-3 text-sm font-medium text-ink transition-colors hover:border-gold/30 hover:text-gold"
-                >
-                  {copy.activationCta}
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => setActivationOpen(true)}
+                className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-full border border-border-subtle px-5 py-3 text-sm font-medium text-ink transition-colors hover:border-gold/30 hover:text-gold"
+              >
+                {copy.activationCta}
+              </button>
             </div>
           )}
         </div>

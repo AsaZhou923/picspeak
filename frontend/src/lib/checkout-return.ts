@@ -1,5 +1,29 @@
 const CHECKOUT_RETURN_PATH_KEY = 'ps_checkout_return_path_v1';
 
+// The checkout opens with opener=null. Share only an invalidation signal,
+// never a token, order, balance or assertion that a payment succeeded.
+function billingChannel(owner: string): BroadcastChannel | null {
+  try {
+    return new BroadcastChannel(`picspeak:billing:${owner}`);
+  } catch {
+    return null;
+  }
+}
+
+export function notifyBillingChange(owner: string): void {
+  const channel = billingChannel(owner);
+  channel?.postMessage('refresh');
+  channel?.close();
+}
+
+export function watchBillingChanges(owner: string, refresh: () => void): () => void {
+  const channel = billingChannel(owner);
+  if (channel) channel.onmessage = ({ data }) => {
+    if (data === 'refresh') refresh();
+  };
+  return () => channel?.close();
+}
+
 function safeRelativePath(value: string | null | undefined): string | null {
   const normalized = String(value ?? '').trim();
   if (!normalized.startsWith('/') || normalized.startsWith('//')) {

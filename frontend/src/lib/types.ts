@@ -21,6 +21,7 @@ export interface UsageSubscription {
   renews_at: string | null;
   ends_at: string | null;
   current_period_ends_at: string | null;
+  renewal_pending_until?: string | null;
   last_payment_status?: string | null;
 }
 

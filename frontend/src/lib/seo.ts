@@ -410,29 +410,16 @@ type SinglePageSocialMetadataSite = {
 };
 
 export const AFFILIATE_METADATA = {
-  title: 'Affiliate Program · 推广计划 · アフィリエイト',
+  title: 'Affiliate support · 推广计划支持 · アフィリエイトサポート',
   description:
-    'Promote PicSpeak AI photo critique and earn recurring commissions. 推广 PicSpeak AI 摄影点评工具，赚取持续佣金。PicSpeakアフィリエイト — AI写真批評ツールを紹介して継続報酬を獲得。',
-  keywords: [
-    'PicSpeak affiliate',
-    'photography affiliate program',
-    'AI photo critique affiliate',
-    'PicSpeak推广联盟',
-    '摄影推广',
-    'AI工具推广',
-    '联盟营销',
-    'PicSpeakアフィリエイト',
-    '写真アフィリエイト',
-    'AIツール紹介',
-  ],
+    'Contact PicSpeak about existing referrals. 咨询已有推广链接和佣金记录。紹介リンクや報酬の記録に関するお問い合わせ。',
 } as const;
 
 export function buildAffiliateMetadata(site: SinglePageSocialMetadataSite): Metadata {
   return {
     title: AFFILIATE_METADATA.title,
     description: AFFILIATE_METADATA.description,
-    keywords: [...AFFILIATE_METADATA.keywords],
-    robots: INDEXABLE_ROBOTS,
+    robots: NO_INDEX_ROBOTS,
     alternates: singlePageAlternates('/affiliate'),
     openGraph: {
       type: 'website',
@@ -445,7 +432,7 @@ export function buildAffiliateMetadata(site: SinglePageSocialMetadataSite): Meta
           url: site.ogImage,
           width: site.ogImageWidth,
           height: site.ogImageHeight,
-          alt: 'PicSpeak Affiliate Program',
+          alt: 'PicSpeak affiliate support',
         },
       ],
     },

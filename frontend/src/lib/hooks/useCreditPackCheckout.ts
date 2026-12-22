@@ -76,7 +76,7 @@ export function useCreditPackCheckout({
           return false;
         }
 
-        void trackProductEvent('credit_pack_checkout_started', {
+        if (response.status === 'created') void trackProductEvent('credit_pack_checkout_started', {
           token,
           pagePath: pagePath ?? currentPagePath(),
           locale,

@@ -139,7 +139,7 @@ The event version used GPT-5.6 Terra. The current runtime uses GPT-6 Sol (Flash)
 
 ## 📝 Changelog
 
-The latest entry is [Prebuilt home, Lens Notes and update pages](docs/changelog/CHANGELOG.md#2026-12-10-prebuilt-language-pages). See the [full changelog](docs/changelog/CHANGELOG.md) for older entries.
+The latest entry is [Clearer checkout and payment status](docs/changelog/CHANGELOG.md#2026-12-21-checkout-and-payment-status). See the [full changelog](docs/changelog/CHANGELOG.md) for older entries.
 
 ## 🤝 Contributing
 

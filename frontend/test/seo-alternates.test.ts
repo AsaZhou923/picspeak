@@ -12,7 +12,7 @@ import {
   buildWebSiteJsonLd,
   buildDefaultUpdatesMetadata,
   HOME_LANGUAGE_ALTERNATES,
-  INDEXABLE_ROBOTS,
+  NO_INDEX_ROBOTS,
   singlePageAlternates,
   UPDATES_LANGUAGE_ALTERNATES,
 } from '../src/lib/seo.ts';
@@ -82,11 +82,12 @@ test('default updates metadata has canonical URL, hreflang alternates, and socia
   assert.deepEqual(metadata.twitter?.images, [SITE.ogImage]);
 });
 
-test('affiliate metadata owns robots and social preview fields', () => {
+test('retired affiliate page keeps a canonical URL and a non-indexed support preview', () => {
   const metadata = buildAffiliateMetadata(SITE);
 
   assert.equal(metadata.alternates?.canonical, '/affiliate');
-  assert.deepEqual(metadata.robots, INDEXABLE_ROBOTS);
+  assert.deepEqual(metadata.robots, NO_INDEX_ROBOTS);
+  assert.match(String(metadata.description), /existing referrals/);
   assert.equal(metadata.openGraph?.url, 'https://www.picspeak.art/affiliate');
   assert.equal(metadata.openGraph?.siteName, SITE.name);
   assert.deepEqual(metadata.twitter?.images, [SITE.ogImage]);

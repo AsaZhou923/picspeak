@@ -343,6 +343,7 @@ test('regular sitemap excludes Blog aliases and uses each locale latest update d
   const siteOrigin = 'https://www.picspeak.art';
 
   assert.doesNotMatch(xml, new RegExp(`<loc>${siteOrigin}/blog(?:/|<)`));
+  assert.doesNotMatch(xml, /<loc>[^<]*\/affiliate<\/loc>/);
   for (const pathname of ['/updates', '/zh/updates', '/en/updates', '/ja/updates']) {
     const locale = pathname === '/updates' ? 'en' : pathname.split('/')[1];
     const latestDate = getLatestProductUpdateDate(locale);
@@ -457,6 +458,24 @@ test('localized 404 pages retain the mobile viewport and locale-specific home re
       assert.match(html, new RegExp(`<html[^>]+lang="${documentLang}"`));
       assert.match(html, new RegExp(`href="/${locale}"`));
     }
+  }
+});
+
+test('legacy affiliate bookmarks show localized help without a signup link', async () => {
+  for (const [locale, notice] of [
+    ['en', 'This page no longer accepts new affiliate applications.'],
+    ['zh', '此页面已停止接受新的推广申请。'],
+    ['ja', 'このページでの新規申し込みの受付は終了しました。'],
+  ]) {
+    const response = await fetch(`${baseUrl}/affiliate`, {
+      headers: { cookie: `picspeak-locale=${locale}` },
+    });
+    assert.equal(response.status, 200);
+    const html = await response.text();
+    assert.match(html, /<meta name="robots" content="noindex/);
+    assert.ok(html.includes(notice), locale);
+    assert.match(html, /href="mailto:/);
+    assert.doesNotMatch(html, /lemonsqueezy\.com\/affiliates|href="\/affiliate"/i);
   }
 });
 

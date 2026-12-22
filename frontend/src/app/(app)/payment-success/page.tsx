@@ -1,96 +1,117 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowRight, CheckCircle2 } from 'lucide-react';
-import { getUsage } from '@/lib/api';
+import { ArrowRight, CheckCircle2, Receipt } from 'lucide-react';
+import { getBillingPurchase, getUsage } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
-import { UsageResponse } from '@/lib/types';
+import { returnCopy, returnState, type ReturnState } from '@/lib/payment-return';
 import { SkeletonBlock } from '@/components/ui/LoadingSpinner';
 import { useI18n } from '@/lib/i18n';
-import { formatUserFacingError } from '@/lib/error-utils';
 import { reportClientError } from '@/lib/client-error-reporter';
-import { consumeCheckoutReturnPath } from '@/lib/checkout-return';
+import { consumeCheckoutReturnPath, notifyBillingChange } from '@/lib/checkout-return';
 
 export default function PaymentSuccessPage() {
-  const { ensureToken, syncPlan } = useAuth();
-  const { t } = useI18n();
-  const [usage, setUsage] = useState<UsageResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  return <Suspense fallback={<SkeletonBlock className="h-24 w-full" />}><PaymentReturn /></Suspense>;
+}
+
+function PaymentReturn() {
+  const { ensureToken, syncPlan, userInfo, captureAuthOwner, isLoading, authUnavailable } = useAuth();
+  const { locale, t } = useI18n();
+  const copy = returnCopy[locale];
+  const purchase = useSearchParams().get('purchase');
+  const owner = userInfo && userInfo.plan !== 'guest' ? userInfo.user_id : null;
+  const [attempt, setAttempt] = useState(0);
+  const [result, setResult] = useState<{
+    owner: string; purchase: string | null; state: ReturnState; attempt: number;
+  } | null>(null);
   const [returnPath, setReturnPath] = useState<string | null>(null);
 
   useEffect(() => {
-    setReturnPath(consumeCheckoutReturnPath());
+    const path = consumeCheckoutReturnPath();
+    if (path && !path.includes('\\')) setReturnPath(path);
   }, []);
 
   useEffect(() => {
-    let cancelled = false;
+    if (!owner || isLoading || authUnavailable) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const stillOwner = captureAuthOwner(owner);
+    const active = () => !signal.aborted && stillOwner();
+    let timer: number | undefined;
+    const deadline = window.setTimeout(() => {
+      if (!active()) return;
+      controller.abort();
+      setResult({ owner, purchase, state: 'error', attempt });
+    }, 30000);
 
-    async function loadUsageWithRetry() {
+    async function check(index: number) {
+      if (!owner || !active()) return;
       try {
-        const token = await ensureToken();
-        let latest: UsageResponse | null = null;
-
-        for (let attempt = 0; attempt < 6; attempt += 1) {
-          latest = await getUsage(token, { force: true });
-          if (cancelled) {
-            return;
-          }
-
-          syncPlan(latest.plan);
-          setUsage(latest);
-          setError('');
-          setLoading(false);
-
-          if (latest.plan === 'pro' || attempt === 5) {
-            return;
-          }
-
-          await new Promise((resolve) => window.setTimeout(resolve, 2500));
-        }
-      } catch (err) {
-        if (cancelled) {
+        if (purchase !== null && !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(purchase)) {
+          window.clearTimeout(deadline);
+          setResult({ owner, purchase, state: 'error', attempt });
           return;
         }
+        const token = await ensureToken();
+        if (!active()) return;
+        const order = purchase ? await getBillingPurchase(token, purchase, signal) : null;
+        if (!active()) return;
+        const usage = await getUsage(token, { force: true, signal });
+        if (!active()) return;
+        syncPlan(usage.plan);
+        const state = returnState(order, usage.plan);
+        if (state === 'pending' && index < 5) {
+          timer = window.setTimeout(() => void check(index + 1), 2500);
+        } else {
+          window.clearTimeout(deadline);
+          if (order?.status === 'fulfilled' || order?.status === 'refunded' || !order) {
+            notifyBillingChange(owner);
+          }
+          setResult({ owner, purchase, state, attempt });
+        }
+      } catch (err) {
+        if (!active()) return;
+        window.clearTimeout(deadline);
         reportClientError(err, { source: 'payment_return', sampleRate: 1 });
-        setUsage(null);
-        setLoading(false);
-        setError(formatUserFacingError(t, err, t('payment_success_error')));
+        setResult({ owner, purchase, state: 'error', attempt });
       }
     }
 
-    void loadUsageWithRetry();
+    void check(0);
 
     return () => {
-      cancelled = true;
+      controller.abort();
+      window.clearTimeout(timer);
+      window.clearTimeout(deadline);
     };
-  }, [ensureToken, syncPlan, t]);
+  }, [attempt, authUnavailable, captureAuthOwner, ensureToken, isLoading, owner, purchase, syncPlan]);
 
-  const isActivated = usage?.plan === 'pro';
-  const body = isActivated ? t('payment_success_body') : t('payment_success_pending_body');
+  const current = result?.owner === owner && result.purchase === purchase && result.attempt === attempt;
+  const state = isLoading ? 'pending' : authUnavailable ? 'error' : !owner ? 'login' : current ? result.state : 'pending';
+  const retry = !isLoading && !authUnavailable && current && (state === 'pending' || state === 'error');
+  const StatusIcon = state === 'credits' || state === 'pro' ? CheckCircle2 : Receipt;
 
   return (
     <div className="min-h-screen">
       <div className="max-w-2xl mx-auto px-6 py-16 animate-fade-in">
         <div className="border border-gold/20 bg-raised rounded-2xl p-8 sm:p-10 shadow-[0_20px_80px_rgba(0,0,0,0.18)]">
           <div className="flex items-center gap-3 text-gold mb-5">
-            <CheckCircle2 size={28} />
+            <StatusIcon size={28} />
             <p className="text-xs font-mono tracking-[0.3em] uppercase">{t('payment_success_label')}</p>
           </div>
 
-          <h1 className="font-display text-4xl sm:text-5xl text-ink mb-4">{t('payment_success_headline')}</h1>
-
-          {loading ? (
-            <div className="space-y-3">
-              <SkeletonBlock className="h-5 w-full" />
-              <SkeletonBlock className="h-5 w-4/5" />
-            </div>
-          ) : (
-            <div className="space-y-3">
-              <p className="text-sm sm:text-base text-ink leading-relaxed">{body}</p>
-              {error && <p className="text-sm text-rust">{error}</p>}
-            </div>
+          <div role="status">
+            <h1 className="font-display text-4xl sm:text-5xl text-ink mb-4">{copy[state]}</h1>
+            <p className="text-sm sm:text-base text-ink leading-relaxed">
+              {state === 'error' ? t('payment_success_error') : state === 'pending' ? copy.wait : copy.account}
+            </p>
+          </div>
+          {retry && (
+            <button type="button" onClick={() => setAttempt((n) => n + 1)} className="mt-4 text-sm text-gold underline">
+              {copy.retry}
+            </button>
           )}
 
           <div className="mt-8 flex flex-col sm:flex-row gap-3">

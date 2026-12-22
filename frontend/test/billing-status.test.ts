@@ -8,7 +8,7 @@ const source = await readFile(new URL('../src/lib/usage-page-copy.ts', import.me
 const compiled = ts.transpileModule(source, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
 }).outputText.replace("'@/lib/locale'", JSON.stringify(new URL('../src/lib/locale.ts', import.meta.url).href));
-const { getBillingStatusNotice, getSubscriptionTermCopy, formatSubscriptionDate } = await import(
+const { activationUiCopy, getBillingStatusNotice, getSubscriptionTermCopy, formatSubscriptionDate } = await import(
   `data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`
 );
 
@@ -73,6 +73,27 @@ test('recurring subscriptions show renewal while passes and activation access sh
   }
   assert.equal(getSubscriptionTermCopy(null, 'en').hint, null);
   assert.equal(formatSubscriptionDate('invalid', 'en'), null);
+});
+
+test('renewal access is labeled temporary only during the server-provided window', () => {
+  const until = new Date(Date.now() + 3600000).toISOString();
+  const grace = subscription({ provider: 'stripe', renewal_pending_until: until, last_payment_status: 'success' });
+  for (const locale of ['zh', 'en', 'ja'] as const) {
+    const term = getSubscriptionTermCopy(grace, locale);
+    assert.equal(term.date, until);
+    assert.notEqual(term.label, getSubscriptionTermCopy(subscription(), locale).label);
+    const notice = getBillingStatusNotice({ plan: 'pro', billing_subscription: grace }, locale);
+    assert.ok(notice.includes(formatSubscriptionDate(until, locale)));
+    assert.equal(getBillingStatusNotice({ plan: 'free', billing_subscription: grace }, locale), null);
+    for (const invalid of [{ renewal_pending_until: 'invalid' }, { renewal_pending_until: '2001-01-01T00:00:00Z' },
+      { provider: 'lemonsqueezy' }, { last_payment_status: 'failed' }, { last_payment_status: 'refunded' }, { cancelled: true }]) {
+      const sub = { ...grace, ...invalid };
+      assert.notEqual(getSubscriptionTermCopy(sub, locale).label, term.label);
+      assert.notEqual(getBillingStatusNotice({ plan: 'pro', billing_subscription: sub }, locale), notice);
+    }
+    assert.deepEqual(Object.keys(activationUiCopy[locale]).sort(), Object.keys(activationUiCopy.zh).sort());
+    assert.match(activationUiCopy[locale].success, /\{date\}/);
+  }
 });
 
 test('usage page renders the server-derived billing notice and term label', async () => {

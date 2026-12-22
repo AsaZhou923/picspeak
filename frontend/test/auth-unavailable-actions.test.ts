@@ -42,6 +42,7 @@ const { default: HomeCheckoutButton } = await import(
       'export function useAuth() { const h = globalThis.__authOutageHarness; return { ensureToken: async () => "", isLoading: Boolean(h.isLoading), userInfo: h.userInfo ?? null, authUnavailable: h.authUnavailable }; }',
     ),
     '@/lib/auth-gate': authGateUrl,
+    '@/lib/error-utils': moduleUrl('export function formatUserFacingError(_t, _error, fallback) { return fallback; }'),
     '@/lib/i18n': moduleUrl('export function useI18n() { return { t: globalThis.__authOutageHarness.t, locale: "en" }; }'),
     '@/lib/pro-checkout': moduleUrl('export const CN_PRO_CHECKOUT_TIP = ""; export async function startProCheckout() {}'),
   })

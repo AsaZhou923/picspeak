@@ -139,7 +139,7 @@ PicSpeak 在 Build Week 之前已经存在。活动期间，单张点评扩展�
 
 ## 📝 更新记录
 
-最新条目：[三语首页、文章与更新记录预先生成](docs/changelog/CHANGELOG.md#2026-12-10-prebuilt-language-pages)。更早的条目见[完整 Changelog](docs/changelog/CHANGELOG.md)。
+最新条目：[结账与付款状态更清楚](docs/changelog/CHANGELOG.md#2026-12-21-checkout-and-payment-status)。更早的条目见[完整 Changelog](docs/changelog/CHANGELOG.md)。
 
 ## 🤝 参与贡献
 

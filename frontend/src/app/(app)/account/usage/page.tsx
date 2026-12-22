@@ -25,6 +25,7 @@ import {
   openExternalCheckoutWindow,
 } from '@/lib/external-checkout-window';
 import { useCreditPackCheckout } from '@/lib/hooks/useCreditPackCheckout';
+import { notifyBillingChange, rememberCheckoutReturnPath, watchBillingChanges } from '@/lib/checkout-return';
 import { getProPlanBoundaryCopy, getUsageDecisionCopy, type ProConversionLocale } from '@/lib/pro-conversion';
 import { activationUiCopy, fixedSubscriptionCopy, formatSubscriptionDate, getBillingStatusNotice, getSubscriptionTermCopy } from '@/lib/usage-page-copy';
 
@@ -136,9 +137,10 @@ function UsageDecisionPanel({
 
 export default function UsagePage() {
   const router = useRouter();
-  const { ensureToken, userInfo, syncPlan } = useAuth();
+  const { ensureToken, userInfo, syncPlan, captureAuthOwner } = useAuth();
   const { locale, t } = useI18n();
-  const hasUserInfo = Boolean(userInfo);
+  const owner = userInfo && userInfo.plan !== 'guest' ? userInfo.user_id : null;
+  const [revision, setRevision] = useState(0);
   const [usage, setUsage] = useState<UsageResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -166,25 +168,50 @@ export default function UsagePage() {
   }, [router]);
 
   useEffect(() => {
-    if (!hasUserInfo) {
-      setUsage(null);
-      setError('');
-      setLoading(true);
-    }
-    ensureToken()
-      .then((token) => getUsage(token))
-      .then((data) => {
-        syncPlan(data.plan);
-        setUsage(data);
+    let active = true;
+    let request = 0;
+    let timer: number | undefined;
+    const stillOwner = owner ? captureAuthOwner(owner) : () => true;
+    async function refresh(force = true) {
+      if (!active || !stillOwner()) return;
+      const expected = ++request;
+      const current = () => active && request === expected && stillOwner();
+      try {
+        const token = await ensureToken();
+        if (!current()) return;
+        const latest = await getUsage(token, { force });
+        if (!current()) return;
+        syncPlan(latest.plan);
+        setUsage(latest);
         setError('');
-        setLoading(false);
-      })
-      .catch((err) => {
-        setUsage(null);
-        setLoading(false);
-        setError(formatUserFacingError(t, err, t('usage_error')));
-      });
-  }, [ensureToken, hasUserInfo, syncPlan, t, userInfo?.access_token]);
+        window.clearTimeout(timer);
+        const until = Date.parse(latest.billing_subscription?.renewal_pending_until ?? '');
+        if (Number.isFinite(until) && until > Date.now()) {
+          timer = window.setTimeout(() => void refresh(), until - Date.now() + 500);
+        }
+      } catch (err) {
+        if (current()) setError(formatUserFacingError(t, err, t('usage_error')));
+      } finally {
+        if (current()) setLoading(false);
+      }
+    }
+    setUsage(null);
+    setError('');
+    setLoading(true);
+    void refresh(Boolean(owner));
+    const unsubscribe = owner ? watchBillingChanges(owner, () => void refresh()) : undefined;
+    // Also recover when a suspended tab resumes, or no channel is available.
+    const resume = () => {
+      if (document.visibilityState === 'visible') void refresh();
+    };
+    if (owner) document.addEventListener('visibilitychange', resume);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+      unsubscribe?.();
+      document.removeEventListener('visibilitychange', resume);
+    };
+  }, [captureAuthOwner, ensureToken, owner, revision, syncPlan, t, userInfo?.access_token]);
 
   async function handleCheckout() {
     if (usage?.plan === 'guest') {
@@ -193,6 +220,7 @@ export default function UsagePage() {
       return;
     }
 
+    rememberCheckoutReturnPath();
     const checkoutWindow = openExternalCheckoutWindow(t('usage_checkout_loading'));
     setCheckoutLoading(true);
     setBillingMessage('');
@@ -215,13 +243,6 @@ export default function UsagePage() {
     } finally {
       setCheckoutLoading(false);
     }
-  }
-
-  async function refreshUsage(token: string) {
-    const data = await getUsage(token, { force: true });
-    syncPlan(data.plan);
-    setUsage(data);
-    return data;
   }
 
   async function handleManageSubscription() {
@@ -266,10 +287,9 @@ export default function UsagePage() {
         : `${usage?.features.history_retention_days} ${t('usage_history_days')}`;
   const reviewModesText =
     formatReviewModes(usage?.features.review_modes ?? [], t);
-  const subscriptionEndText = formatSubscriptionDate(usage?.subscription?.current_period_ends_at, locale) ?? fixedSubscriptionCopy[locale].pending;
   const subscriptionTermCopy = getSubscriptionTermCopy(usage?.subscription, locale);
+  const subscriptionEndText = formatSubscriptionDate(subscriptionTermCopy.date, locale) ?? fixedSubscriptionCopy[locale].pending;
   const billingStatusNotice = usage ? getBillingStatusNotice(usage, locale) : null;
-  const isZhLocale = locale === 'zh';
   const isActivationCodeSubscription = usage?.subscription?.provider === 'activation_code';
   const generationCredits = usage?.generation_credits ?? {
     monthly_total: 0,
@@ -311,8 +331,8 @@ export default function UsagePage() {
                     <div className="mt-3 space-y-1">
                       <p className="text-xs text-ink-muted">{subscriptionTermCopy.label}</p>
                       <p className="text-sm text-ink">{subscriptionEndText}</p>
-                      {isZhLocale && isActivationCodeSubscription && (
-                        <p className="text-xs text-accent-muted">{activationUiCopy.zh.subscriptionHint}</p>
+                      {isActivationCodeSubscription && (
+                        <p className="text-xs text-accent-muted">{activationUiCopy[locale].subscriptionHint}</p>
                       )}
                       {subscriptionTermCopy.hint && (
                         <p className="text-xs text-accent-muted">{subscriptionTermCopy.hint}</p>
@@ -380,70 +400,17 @@ export default function UsagePage() {
               </div>
             )}
 
-            {isZhLocale && (
-              <div
-                id="activation-code"
-                className="ui-panel space-y-4 border-gold/15 bg-gold/5 p-5"
-              >
-                <div className="space-y-2">
-                  <p className="text-sm text-gold font-medium">{activationUiCopy.zh.title}</p>
-                  <p className="text-xs text-ink-muted leading-relaxed">{activationUiCopy.zh.body}</p>
-                </div>
-                <div className="grid gap-2 text-xs text-ink-muted sm:grid-cols-3">
-                  <div className="rounded-control border border-border-subtle px-3 py-3">
-                    1. {activationUiCopy.zh.stepBuy}
-                  </div>
-                  <div className="rounded-control border border-border-subtle px-3 py-3">
-                    2. {activationUiCopy.zh.stepReceive}
-                  </div>
-                  <div className="rounded-control border border-border-subtle px-3 py-3">
-                    3. {activationUiCopy.zh.stepRedeem}
-                  </div>
-                </div>
-                <div className="flex flex-col gap-3 sm:flex-row">
-                  {usage.plan === 'guest' ? (
-                    <ClerkSignInTrigger
-                      fallbackRedirectUrl="/account/usage"
-                      className="ui-action-primary px-5 py-3 text-sm"
-                      signedInClassName="hidden"
-                    >
-                      {t('usage_login_now')}
-                      <ArrowRight size={14} />
-                    </ClerkSignInTrigger>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={handleCheckout}
-                      className="ui-action-primary px-5 py-3 text-sm"
-                    >
-                      {t('usage_checkout_pro')}
-                      <ArrowRight size={14} />
-                    </button>
-                  )}
-                </div>
-                <div className="flex flex-col gap-3 sm:flex-row">
-                  {usage.plan === 'guest' ? (
-                    <ClerkSignInTrigger
-                      className="ui-action-secondary px-5 py-3 text-sm text-gold"
-                      signedInClassName="ui-action-secondary px-5 py-3 text-sm text-gold"
-                    >
-                      {activationUiCopy.zh.signInFirst}
-                      <ArrowRight size={14} />
-                    </ClerkSignInTrigger>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActivationModalOpen(true);
-                      }}
-                      className="ui-action-secondary px-5 py-3 text-sm text-gold"
-                    >
-                      {activationUiCopy.zh.redeemCta}
-                    </button>
-                  )}
-                </div>
+            <div id="activation-code" className="ui-panel flex flex-wrap items-center justify-between gap-4 p-5">
+              <div className="min-w-0 flex-1">
+                <h2 className="text-sm font-medium text-ink">{t('activation_code_title')}</h2>
+                <p className="mt-1 text-xs leading-relaxed text-ink-muted">{t('activation_code_body')}</p>
               </div>
-            )}
+              <button type="button" onClick={() => setActivationModalOpen(true)}
+                className="ui-action-secondary px-5 py-3 text-sm text-gold">
+                {usage.plan === 'guest' ? activationUiCopy[locale].signInFirst : activationUiCopy[locale].redeemCta}
+                <ArrowRight size={14} />
+              </button>
+            </div>
           </div>
         ) : null}
         {usage && (
@@ -469,9 +436,9 @@ export default function UsagePage() {
       <ActivationCodeModal
         open={activationModalOpen}
         onClose={() => setActivationModalOpen(false)}
-        onRedeemed={async () => {
-          const token = await ensureToken();
-          await refreshUsage(token);
+        onRedeemed={() => {
+          if (owner) notifyBillingChange(owner);
+          setRevision(value => value + 1);
         }}
       />
 
