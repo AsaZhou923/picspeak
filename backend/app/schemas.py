@@ -691,6 +691,7 @@ class UsageSubscription(BaseModel):
     renews_at: datetime | None = None
     ends_at: datetime | None = None
     current_period_ends_at: datetime | None = None
+    renewal_pending_until: datetime | None = None
     last_payment_status: str | None = None
 
 
@@ -719,6 +720,7 @@ class UsageResponse(BaseModel):
 
 class BillingCheckoutRequest(BaseModel):
     plan: str = Field(pattern='^(pro)$')
+    offer: str | None = Field(default=None, pattern='^(pro_pass|recurring)$')
     locale: str | None = Field(default=None, max_length=16)
 
 

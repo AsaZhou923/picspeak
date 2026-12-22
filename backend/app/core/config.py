@@ -201,6 +201,24 @@ class Settings(BaseSettings):
     lemonsqueezy_checkout_success_url: str = ''
     lemonsqueezy_checkout_test_mode: bool = True
     lemonsqueezy_webhook_test_mode: bool = True
+    # Independent of provider selection. Leave webhooks, renewals and the portal running.
+    billing_new_purchases_paused: bool = False
+    # Scope one deployment to a single Stripe account and environment.
+    # Webhooks and existing customer portals must survive a checkout rollback.
+    stripe_checkout_enabled: bool = False
+    stripe_webhook_enabled: bool = False
+    stripe_renewal_grace_hours: int = Field(default=3, ge=0, le=24)
+    stripe_test_mode: bool = True
+    stripe_account_id: str = ''
+    stripe_secret_key: str = ''
+    stripe_webhook_secret: str = ''
+    stripe_api_version: str = '2026-12-16.endive'
+    stripe_recurring_product_id: str = ''
+    stripe_pro_pass_product_id: str = ''
+    stripe_image_credits_300_product_id: str = ''
+    stripe_recurring_price_id: str = ''
+    stripe_pro_pass_price_id: str = ''
+    stripe_image_credits_300_price_id: str = ''
     # Frontend origin used for post-login redirect (e.g. http://localhost:3000)
     frontend_origin: str = 'http://localhost:3000'
     # SameSite policy for the guest-token cookie.

@@ -12,6 +12,7 @@ from app.db.models import UserPlan
 from app.services.guard import review_history_cutoff
 from app.services.practice_access import ACCESS_AVAILABLE, ACCESS_PHOTO_UNAVAILABLE, ACCESS_NONE, attempt_access_summary, source_access_summary
 from app.services.billing_access import subscription_grants_pro_access
+from app.services.billing_reconciliation import stripe_fact
 
 
 VALID_CAPTURE_KIND = 'capture_retake'
@@ -493,6 +494,7 @@ def build_practice_snapshot(
                 'plan': str(event.get('plan') or event.get('variant') or 'unknown'),
                 'amount_usd': _parse_decimal_or_none(event.get('amount_usd')),
                 'raw_amount': payment_amount,
+                'renewal': bool(event.get('renewal')),
                 'currency': str(event.get('currency') or 'USD').upper(),
                 'evidence_source': event.get('evidence_source') or ('fixture' if data_source != 'database' else 'unknown'),
             })
@@ -1216,7 +1218,7 @@ def _build_practice_funnel(
     paid_within_30d_users = {
         user_id for user_id in paid_denominator_users
         if any(first_loop_by_user[user_id].session_created_at <= event['at'] <= first_loop_by_user[user_id].session_created_at + timedelta(days=30)
-               for event in paid_events_by_user.get(user_id, []))
+               for event in paid_events_by_user.get(user_id, []) if not event.get('renewal'))
     }
     paid_unknown = not payment_events
 
@@ -1736,12 +1738,12 @@ def _load_authoritative_payment_events(db: Session, webhook_model: Any, owners: 
     rows = (
         db.query(webhook_model)
         .filter(
-            webhook_model.provider == 'lemonsqueezy',
+            webhook_model.provider.in_(('lemonsqueezy', 'stripe')),
             webhook_model.user_id.in_(owner_ids),
             webhook_model.test_mode.is_(False),
             webhook_model.processed_at.isnot(None),
             webhook_model.created_at <= as_of,
-            webhook_model.outcome.in_(tuple(PAID_WEBHOOK_OUTCOMES)),
+            webhook_model.outcome.in_((*PAID_WEBHOOK_OUTCOMES, 'invoice_success', 'fulfilled', 'historical_invoice_recorded')),
         )
         .all()
     )
@@ -1749,6 +1751,25 @@ def _load_authoritative_payment_events(db: Session, webhook_model: Any, owners: 
     seen_payment_ids: set[str] = set()
     for row in rows:
         payload = row.payload_json if isinstance(row.payload_json, dict) else {}
+        if row.provider == 'stripe':
+            fact = stripe_fact(payload, row.test_mode, row.account_id)
+            if not fact or fact.get('paid') is not True:
+                continue
+            payment_id = f"stripe:{row.account_id}:{fact['resource_id']}"
+            if payment_id in seen_payment_ids:
+                continue
+            seen_payment_ids.add(payment_id)
+            currency = str(fact.get('currency') or 'UNKNOWN').upper()
+            paid_at = datetime.fromtimestamp(fact['paid_at'], timezone.utc) if fact.get('paid_at') else row.created_at
+            payments.setdefault(row.user_id, []).append({
+                'event_name': 'paid_success', 'provider_event_name': row.event_name, 'provider': 'stripe',
+                'paid_at': paid_at.isoformat(), 'plan': fact['kind'], 'currency': currency,
+                'raw_amount': str(fact['amount']), 'amount_unit': 'minor',
+                'amount_usd': str(Decimal(fact['amount']) / 100) if currency == 'USD' else None,
+                'payment_id': payment_id, 'evidence_source': 'billing_webhook_event',
+                'renewal': fact.get('billing_reason') == 'subscription_cycle',
+            })
+            continue
         if not _webhook_has_paid_status(row, payload):
             continue
         if _webhook_custom_flag(payload, 'gift') or _webhook_custom_flag(payload, 'comped'):
@@ -1766,6 +1787,7 @@ def _load_authoritative_payment_events(db: Session, webhook_model: Any, owners: 
             'provider_event_name': row.event_name,
             'paid_at': paid_at.isoformat() if paid_at else None,
             'provider': 'lemonsqueezy',
+            'renewal': _webhook_attributes(payload).get('billing_reason') == 'renewal',
             'plan': _webhook_plan(payload, row.outcome),
             'amount_usd': _decimal_to_str(amount['amount_usd']),
             'raw_amount': _decimal_to_str(amount['raw_amount']),
@@ -1774,6 +1796,11 @@ def _load_authoritative_payment_events(db: Session, webhook_model: Any, owners: 
             'evidence_source': 'billing_webhook_event',
         })
     return payments
+
+
+def _webhook_attributes(payload: Mapping[str, Any]) -> Mapping[str, Any]:
+    data = payload.get('data') if isinstance(payload.get('data'), Mapping) else {}
+    return data.get('attributes') if isinstance(data.get('attributes'), Mapping) else {}
 
 
 def _webhook_payment_id(row: Any, payload: Mapping[str, Any]) -> str:
@@ -1797,7 +1824,7 @@ def _webhook_has_paid_status(row: Any, payload: Mapping[str, Any]) -> bool:
     data = payload.get('data') if isinstance(payload.get('data'), Mapping) else {}
     attributes = data.get('attributes') if isinstance(data.get('attributes'), Mapping) else {}
     event_name = str(getattr(row, 'event_name', '') or '')
-    if event_name == 'subscription_payment_success':
+    if event_name in ('subscription_payment_success', 'subscription_payment_recovered'):
         return True
     if event_name == 'order_created':
         return str(attributes.get('status') or '').lower() == 'paid'

@@ -4,11 +4,12 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import literal, select, union_all
+from sqlalchemy import and_, func, literal, or_, select, union_all
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.db.models import GenerationCreditReservation, ImageGenerationTask, UsageLedger, User, UserPlan
+from app.db.models import BillingPurchase, GenerationCreditReservation, ImageGenerationTask, UsageLedger, User, UserPlan
+from app.services.billing_access import stripe_mode_allowed
 
 
 HELD = 'held'
@@ -75,6 +76,29 @@ def _credit_allocation(payload: dict[str, Any], credits: int) -> dict[str, int] 
     return allocation
 
 
+def _credit_ledger_scope():
+    # Consumption and holds refer to a pool, not a specific purchase. Keep
+    # those and legacy grants while rejecting Stripe entries missing their FK.
+    grant_type = func.coalesce(UsageLedger.metadata_json['grant_type'].as_string(), '')
+    unlinked = and_(
+        UsageLedger.billing_purchase_id.is_(None),
+        UsageLedger.billing_action.is_(None),
+        grant_type.not_in(('stripe_credit_pack', 'stripe_credit_pack_refund')),
+    )
+    if not settings.stripe_account_id or not stripe_mode_allowed():
+        return unlinked
+    purchase = select(BillingPurchase.id).where(
+        BillingPurchase.id == UsageLedger.billing_purchase_id,
+        BillingPurchase.user_id == UsageLedger.user_id,
+        BillingPurchase.provider == 'stripe',
+        BillingPurchase.account_id == settings.stripe_account_id,
+        BillingPurchase.test_mode == settings.stripe_test_mode,
+        BillingPurchase.sku == 'image_credits_300',
+        BillingPurchase.fulfilled_at.is_not(None),
+    ).exists()
+    return or_(unlinked, and_(purchase, UsageLedger.billing_action.in_(('grant', 'refund'))))
+
+
 def generation_credit_balance_snapshot(
     db: Session, user: User, *, now: datetime | None = None, plan: UserPlan | None = None,
 ) -> dict[str, int]:
@@ -94,7 +118,7 @@ def generation_credit_balance_snapshot(
         & (GenerationCreditReservation.user_id == UsageLedger.user_id),
     ).outerjoin(
         ImageGenerationTask, ImageGenerationTask.id == GenerationCreditReservation.generation_task_id,
-    ).where(UsageLedger.user_id == user.id, UsageLedger.usage_type == 'image_generation_credit')
+    ).where(UsageLedger.user_id == user.id, UsageLedger.usage_type == 'image_generation_credit', _credit_ledger_scope())
     holds = select(
         literal('held'), GenerationCreditReservation.credits, GenerationCreditReservation.bill_period_start,
         literal(None), ImageGenerationTask.request_payload,

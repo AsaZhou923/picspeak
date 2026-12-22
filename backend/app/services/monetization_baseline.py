@@ -96,19 +96,40 @@ def build_monetization_baseline(
 
     # All history must be supplied: dedupe before windowing to avoid classifying
     # a repeated callback or a renewal as a first payment.
-    transactions: dict[tuple[str, str, str], dict[str, Any]] = {}
+    from app.services.billing_reconciliation import stripe_fact
+
+    transactions: dict[tuple, dict[str, Any]] = {}
     unknown_payments = 0
-    refunded: set[tuple[str, str, str]] = set()
+    refunded: set[tuple] = set()
     for row in data['payments']:
+        provider = row.get('provider', 'lemonsqueezy')
+        if provider not in ('stripe', 'lemonsqueezy'):
+            continue
         kind = PAYMENT_KINDS.get(row.get('outcome'))
         test_mode = row.get('test_mode')
         environment = 'test' if test_mode is True else 'live' if test_mode is False else 'unknown'
         key_id = row.get('resource_id')
         event = row.get('event_name')
-        if event in {'order_refunded', 'subscription_payment_refunded'} and key_id:
+        scope = (environment, provider, row.get('account_id'))
+        if provider == 'stripe':
+            fact = stripe_fact(row, test_mode, row.get('account_id'))
+            if not fact:
+                if row.get('outcome') in ('fulfilled', 'invoice_success') and in_window(row['occurred_at']):
+                    unknown_payments += 1
+                continue
+            key_id = fact['resource_id']
+            if fact.get('refunded_amount', 0) > 0 and in_window(row['occurred_at']):
+                refunded.add((*scope, 'stripe_payment', key_id))
+            if fact.get('paid') is not True:
+                continue
+            kind = fact['kind']
+            row = {**row, 'billing_reason': fact.get('billing_reason')}
+            if fact.get('paid_at'):
+                row['occurred_at'] = datetime.fromtimestamp(fact['paid_at'], timezone.utc)
+        elif event in {'order_refunded', 'subscription_payment_refunded'} and key_id:
             if in_window(row['occurred_at']):
                 resource = 'invoice' if event == 'subscription_payment_refunded' else 'order'
-                refunded.add((environment, resource, str(key_id)))
+                refunded.add((*scope, resource, str(key_id)))
         if not kind:
             continue
         if not key_id or not row.get('user_id'):
@@ -116,20 +137,31 @@ def build_monetization_baseline(
                 unknown_payments += 1
             continue
         resource = 'invoice' if kind == 'subscription' else 'order'
-        key = (environment, resource, str(key_id))
-        candidate = {**row, 'kind': kind, 'environment': environment}
+        key = (*scope, resource, str(key_id))
+        candidate = {**row, 'kind': kind, 'environment': environment, 'provider': provider}
         previous = transactions.get(key)
         if previous is None or utc(row['occurred_at']) < utc(previous['occurred_at']):
             transactions[key] = candidate
     counts: dict[str, Counter] = {key: Counter() for key in ('live', 'test', 'unknown')}
+    by_provider = {env: {p: Counter() for p in ('stripe', 'lemonsqueezy')} for env in counts}
     first_by_user: dict[tuple[str, str], datetime] = {}
+    first_was_renewal = set()
     for row in transactions.values():
         user_key = (row['environment'], str(row['user_id']))
         at = utc(row['occurred_at'])
-        first_by_user[user_key] = min(first_by_user.get(user_key, at), at)
+        is_renewal = row.get('billing_reason') in ('subscription_cycle', 'renewal')
+        if user_key not in first_by_user or at < first_by_user[user_key]:
+            first_by_user[user_key] = at
+            if is_renewal:
+                first_was_renewal.add(user_key)
+            else:
+                first_was_renewal.discard(user_key)
         if in_window(at):
             counts[row['environment']][row['kind']] += 1
-    first_counts = Counter(environment for (environment, _), at in first_by_user.items() if in_window(at))
+            by_provider[row['environment']][row['provider']][row['kind']] += 1
+            if is_renewal:
+                by_provider[row['environment']][row['provider']]['subscription_renewals'] += 1
+    first_counts = Counter(key[0] for key, at in first_by_user.items() if in_window(at) and key not in first_was_renewal)
     activation_count = len({str(row['id']) for row in data['activations'] if in_window(row['redeemed_at'])})
     entitlements = None
     if isinstance(data.get('subscriptions'), list):
@@ -146,13 +178,21 @@ def build_monetization_baseline(
                 continue
             subscription = SimpleNamespace(
                 provider=row['provider'], status=row['status'], test_mode=False,
+                store_id=row.get('store_id'), billing_owner=row.get('billing_owner'),
+                purchase_kind=row.get('purchase_kind'), cancelled=row.get('cancelled'),
+                last_payment_status=row.get('last_payment_status'),
+                raw_payload={'renewal_pending': row.get('renewal_pending')},
+                superseded_at=row.get('superseded_at'),
+                paid_through=utc(row['paid_through']) if row.get('paid_through') else None,
+                trial_ends_at=utc(row['trial_ends_at']) if row.get('trial_ends_at') else None,
                 ends_at=utc(row['ends_at']) if row.get('ends_at') else None,
             )
             if not subscription_grants_pro_access(subscription, now=current):
                 continue
             kind = ('activation_code' if row['provider'] == 'activation_code' else
                     'legacy_pass' if row.get('billing_mode') == 'one_time_pro' else
-                    'subscription' if row['provider'] == 'lemonsqueezy' else 'unknown_provider')
+                    'pro_pass' if row.get('purchase_kind') == 'pro_pass' else
+                    'subscription' if row['provider'] in ('lemonsqueezy', 'stripe') else 'unknown_provider')
             active_kinds[kind] += 1
             active_users.add(str(row['user_id']))
         entitlements = {
@@ -163,7 +203,7 @@ def build_monetization_baseline(
             'historical_reconstruction': False,
         }
     return {
-        'version': 'monetization-minimal-v1',
+        'version': 'monetization-minimal-v2',
         'source': data.get('source', 'offline fixture; NOT production evidence'),
         'window': {'start_inclusive': start.isoformat(), 'end_exclusive': end.isoformat(), 'timezone': 'UTC'},
         'current_user_records_by_plan': dict(sorted(Counter(row.get('plan', 'unknown') for row in users.values()).items())),
@@ -179,14 +219,15 @@ def build_monetization_baseline(
         },
         'payments': {
             'deduplicated_successful_transactions': {
-                environment: {kind: counter[kind] for kind in ('subscription', 'legacy_pass', 'image_credit_pack')}
+                environment: {kind: counter[kind] for kind in ('subscription', 'legacy_pass', 'pro_pass', 'image_credit_pack')}
                 for environment, counter in counts.items()
             },
+            'transactions_by_provider': by_provider,
             'first_observed_paying_users': {key: first_counts[key] for key in ('live', 'test', 'unknown')},
             'unknown_identity_or_transaction_rows': unknown_payments,
             'refund_resources_observed': len(refunded),
             'refund_resources_observed_by_environment': {
-                key: sum(1 for environment, _, _ in refunded if environment == key)
+                key: sum(1 for resource in refunded if resource[0] == key)
                 for key in ('live', 'test', 'unknown')
             },
             'activation_code_redemptions_not_assumed_paid': activation_count,
@@ -201,7 +242,8 @@ def build_monetization_baseline(
             'Owner views are authenticated-identity-matched client observations, not independently verified human reading. Both review creation and view are inside this window; this is not a cohort conversion rate.',
             'First payment means first observed successful callback across supplied retained history; missing old callbacks prevent a guaranteed lifetime first-payment claim.',
             'Payments are processed callbacks, not provider settlement; refunds are reported separately and do not erase historical payments. Activation codes do not prove payment.',
-            'Payment dates use provider updated_at then created_at; refunds prefer refunded_at then updated_at. Receipt time is a fallback. Current entitlement rows are evaluated at the explicit as-of time, not reconstructed historical states.',
+            'LS uses provider updated_at then created_at; refunds prefer refunded_at. Stripe invoices use paid_at when available, otherwise receipt time. Stripe refunds and one-time payments use receipt time.',
+            'Known renewals count as subscription payments but never first conversions. Missing Stripe payment facts are not inferred from migration records or browser returns.',
             'Locale/channel acquisition attribution, provider catalog price/tax/cycle, invoice reconciliation coverage, cost coverage, MRR/CAC/LTV and mature retention remain unknown.',
         ],
     }
@@ -219,17 +261,23 @@ def load_monetization_baseline(connection: Any, *, start: datetime, end: datetim
         'users': 'SELECT id, public_id, plan::text AS plan, created_at FROM users',
         'reviews': "SELECT public_id, owner_user_id, status::text AS status, created_at FROM reviews WHERE created_at >= :start AND created_at < :end",
         'views': "SELECT user_public_id, metadata_json->>'review_id' AS review_id, created_at FROM product_analytics_events WHERE event_name = 'review_result_viewed' AND created_at >= :start AND created_at < :end",
-        'payments': """SELECT event_name, outcome, resource_id, user_id,
-            CASE WHEN jsonb_typeof(payload_json->'meta'->'test_mode') = 'boolean'
+        'payments': """SELECT provider, account_id, event_name, outcome, resource_id, user_id,
+            payload_json->'payment_fact' AS payment_fact, payload_json->'livemode' AS livemode,
+            payload_json->'data'->'attributes'->>'billing_reason' AS billing_reason,
+            CASE WHEN provider = 'stripe' THEN test_mode
+                WHEN jsonb_typeof(payload_json->'meta'->'test_mode') = 'boolean'
                 THEN (payload_json->'meta'->>'test_mode')::boolean ELSE NULL END AS test_mode,
-            CASE WHEN event_name IN ('order_refunded', 'subscription_payment_refunded') THEN
+            CASE WHEN provider = 'stripe' THEN created_at::text
+            WHEN event_name IN ('order_refunded', 'subscription_payment_refunded') THEN
                 COALESCE(payload_json->'data'->'attributes'->>'refunded_at',
                     payload_json->'data'->'attributes'->>'updated_at', created_at::text)
             ELSE COALESCE(payload_json->'data'->'attributes'->>'updated_at',
                 payload_json->'data'->'attributes'->>'created_at', created_at::text) END AS occurred_at
-            FROM billing_webhook_events WHERE provider = 'lemonsqueezy' AND processed_at IS NOT NULL""",
+            FROM billing_webhook_events WHERE provider IN ('stripe', 'lemonsqueezy') AND processed_at IS NOT NULL""",
         'activations': 'SELECT id, redeemed_at FROM billing_activation_codes WHERE redeemed_at >= :start AND redeemed_at < :end',
-        'subscriptions': """SELECT user_id, provider, status, test_mode, ends_at,
+        'subscriptions': """SELECT user_id, provider, status, test_mode, ends_at, trial_ends_at, store_id,
+            billing_owner, superseded_at, paid_through, purchase_kind,
+            cancelled, last_payment_status, raw_payload->'renewal_pending' AS renewal_pending,
             raw_payload->'billing_access'->>'billing_mode' AS billing_mode FROM billing_subscriptions""",
     }
     data = {name: [dict(row) for row in connection.execute(text(query), {'start': start, 'end': end}).mappings()]

@@ -78,6 +78,25 @@ class LemonSqueezyPaymentOrderingTests(unittest.TestCase):
     def process(self, event):
         return process_lemonsqueezy_webhook_event(self.db, event)
 
+    def test_old_agreement_after_cutover_is_receipt_only(self):
+        self.subscription.superseded_at = T0
+        self.subscription.billing_owner = 'stripe'
+        self.user.plan = UserPlan.pro
+        for event, expected in (
+            (state_event(status='expired'), 'archived_migrated_subscription'),
+            (state_event(status='active'), 'archived_migrated_subscription'),
+            (payment_event(), 'archived_migrated_invoice'),
+            (payment_event(event_name='subscription_payment_refunded'), 'archived_migrated_invoice'),
+        ):
+            with self.subTest(event=event.event_name):
+                self.assertEqual(self.process(event), (expected, self.user.public_id))
+        self.assertEqual(self.subscription.status, 'past_due')
+        self.assertEqual(self.subscription.last_event_at, T0)
+        self.assertIsNone(self.subscription.last_invoice_id)
+        self.assertEqual(self.user.plan, UserPlan.pro)
+        self.record_subscription_changed.assert_not_called()
+        self.record_product_event.assert_not_called()
+
     def assert_recovered(self):
         self.assertEqual(self.subscription.status, 'active')
         self.assertEqual(self.user.plan, UserPlan.pro)

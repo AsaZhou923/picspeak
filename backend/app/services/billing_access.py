@@ -47,7 +47,53 @@ def activation_code_prefix(value: str) -> str:
     return normalized[:8]
 
 
+def stripe_mode_allowed() -> bool:
+    # Some live LS deployments still identify as dev. A sandbox payment
+    # must never credit their shared ledger, even with a valid test signature.
+    return (
+        settings.stripe_test_mode == settings.lemonsqueezy_checkout_test_mode == settings.lemonsqueezy_webhook_test_mode
+        and not (settings.stripe_test_mode and settings.app_env.strip().lower() in {'prod', 'production'})
+    )
+
+
+def stripe_renewal_pending_until(
+    subscription: BillingSubscription, *, now: datetime | None = None,
+) -> datetime | None:
+    """Cover verified automatic collection lag without changing the paid period."""
+    if (
+        subscription.provider != 'stripe' or subscription.purchase_kind != 'recurring'
+        or subscription.billing_owner != 'stripe' or subscription.superseded_at
+        or not settings.stripe_account_id or subscription.store_id != settings.stripe_account_id
+        or subscription.test_mode != settings.stripe_test_mode or not stripe_mode_allowed()
+        or subscription.status != 'active' or subscription.cancelled
+        or subscription.last_payment_status != 'success'
+        or (subscription.raw_payload or {}).get('renewal_pending') is not True
+    ):
+        return None
+    paid = _coerce_utc(subscription.paid_through)
+    if not paid or _coerce_utc(subscription.ends_at) != paid:
+        return None
+    deadline = paid + timedelta(hours=settings.stripe_renewal_grace_hours)
+    return deadline if paid <= (now or utc_now()) < deadline else None
+
+
 def subscription_grants_pro_access(subscription: BillingSubscription, *, now: datetime | None = None) -> bool:
+    if subscription.superseded_at or subscription.billing_owner not in (None, subscription.provider):
+        return False
+    if subscription.provider == 'stripe':
+        if (
+            not settings.stripe_account_id
+            or subscription.store_id != settings.stripe_account_id
+            or subscription.test_mode != settings.stripe_test_mode
+            or not stripe_mode_allowed()
+        ):
+            return False
+        until = _coerce_utc(current_period_ends_at(subscription))
+        current = now or utc_now()
+        return bool(
+            subscription.status in {'active', 'on_trial', 'cancelled', 'past_due'}
+            and until and until > current
+        ) or stripe_renewal_pending_until(subscription, now=current) is not None
     if (
         subscription.provider == LEMONSQUEEZY_PROVIDER
         and subscription.test_mode
@@ -69,6 +115,12 @@ def subscription_grants_pro_access(subscription: BillingSubscription, *, now: da
 
 
 def current_period_ends_at(subscription: BillingSubscription) -> datetime | None:
+    if subscription.provider == 'stripe':
+        # A scheduled renewal alone is never proof of payment.
+        limits = [_coerce_utc(subscription.paid_through), _coerce_utc(subscription.ends_at)]
+        if subscription.status == 'on_trial':
+            limits.append(_coerce_utc(subscription.trial_ends_at))
+        return min((value for value in limits if value is not None), default=None)
     status_value = (subscription.status or '').strip().lower()
     if status_value == 'cancelled' and subscription.ends_at is not None:
         return subscription.ends_at
@@ -84,12 +136,12 @@ def active_subscription_for_user(db: Session, user: User) -> BillingSubscription
         .all()
     )
 
-    lemonsqueezy_active = [
+    paid_active = [
         item for item in subscriptions
-        if item.provider == LEMONSQUEEZY_PROVIDER and subscription_grants_pro_access(item, now=current)
+        if item.provider in {LEMONSQUEEZY_PROVIDER, 'stripe'} and subscription_grants_pro_access(item, now=current)
     ]
-    if lemonsqueezy_active:
-        return lemonsqueezy_active[0]
+    if paid_active:
+        return paid_active[0]
 
     activation_active = [
         item for item in subscriptions

@@ -5,7 +5,7 @@ from datetime import datetime
 from urllib.parse import urlsplit, urlunsplit
 
 from fastapi import APIRouter, Depends, Request, status
-from sqlalchemy import func
+from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Query, Session
 
 from app.api.deps import CurrentActor, get_current_actor, get_db, get_registered_actor
@@ -26,6 +26,8 @@ from app.services.billing_access import (
     active_subscription_for_user as resolve_active_subscription_for_user,
     current_period_ends_at as resolve_current_period_ends_at,
     redeem_activation_code_for_user,
+    stripe_mode_allowed,
+    stripe_renewal_pending_until,
     subscription_grants_pro_access as billing_subscription_grants_pro_access,
 )
 from app.services.guard import (
@@ -50,6 +52,9 @@ from app.services.lemonsqueezy import (
 )
 from app.services.notification_events import record_subscription_changed
 from app.services.product_analytics import record_product_event
+from app.services.stripe_billing import (
+    StripeBillingError, create_stripe_checkout, guard_legacy_checkout, stripe_portal,
+)
 
 router = APIRouter(tags=['billing'])
 logger = logging.getLogger(__name__)
@@ -149,16 +154,28 @@ def _usage_subscription_summary(subscription: BillingSubscription) -> dict:
         'renews_at': subscription.renews_at,
         'ends_at': subscription.ends_at,
         'current_period_ends_at': _current_period_ends_at(subscription),
+        'renewal_pending_until': stripe_renewal_pending_until(subscription),
         'last_payment_status': subscription.last_payment_status,
     }
 
 
 def _billing_history_query(db: Session, user: User) -> Query[BillingSubscription]:
-    test_mode = False if settings.app_env.strip().lower() in {'prod', 'production'} else settings.lemonsqueezy_webhook_test_mode
+    production = settings.app_env.strip().lower() in {'prod', 'production'}
+    providers = [and_(
+        BillingSubscription.provider == 'lemonsqueezy',
+        BillingSubscription.test_mode == (not production and settings.lemonsqueezy_webhook_test_mode),
+    )]
+    if settings.stripe_account_id and stripe_mode_allowed():
+        providers.append(and_(
+            BillingSubscription.provider == 'stripe',
+            BillingSubscription.test_mode == settings.stripe_test_mode,
+            BillingSubscription.store_id == settings.stripe_account_id,
+        ))
     return db.query(BillingSubscription).filter(
         BillingSubscription.user_id == user.id,
-        BillingSubscription.provider == 'lemonsqueezy',
-        BillingSubscription.test_mode == test_mode,
+        BillingSubscription.superseded_at.is_(None),
+        or_(BillingSubscription.billing_owner.is_(None), BillingSubscription.billing_owner == BillingSubscription.provider),
+        or_(*providers),
     )
 
 
@@ -167,6 +184,7 @@ def _portal_subscription_query(db: Session, user: User) -> Query[BillingSubscrip
     # ID. They must not replace checkout or shadow a real subscription's portal.
     return _billing_history_query(db, user).filter(
         func.trim(BillingSubscription.provider_subscription_id, ' \t\r\n') != '',
+        or_(BillingSubscription.purchase_kind.is_(None), BillingSubscription.purchase_kind == 'recurring'),
     )
 
 
@@ -187,7 +205,8 @@ def _best_subscription_for_portal(subscriptions: list[BillingSubscription]) -> B
             if active_without_portal is None:
                 active_without_portal = subscription
 
-    return active_with_portal or active_without_portal or latest_with_portal or (subscriptions[0] if subscriptions else None)
+    recovery = next((item for item in subscriptions if item.status in {'past_due', 'unpaid', 'incomplete'}), None)
+    return active_with_portal or active_without_portal or recovery or latest_with_portal or (subscriptions[0] if subscriptions else None)
 
 
 def _generation_credit_usage_snapshot(db: Session, user: User, plan: UserPlan) -> dict[str, int | None]:
@@ -237,7 +256,7 @@ def get_usage(request: Request, db: Session = Depends(get_db), actor: CurrentAct
         # A valid one-time pass protects access but must not obscure a failed
         # recurring payment. Match the billing summary to the recovery target.
         billing_record = _best_subscription_for_portal(recurring_subscriptions)
-        if billing_record is None and active_subscription is not None and active_subscription.provider == 'lemonsqueezy':
+        if billing_record is None and active_subscription is not None and active_subscription.provider in {'lemonsqueezy', 'stripe'}:
             billing_record = active_subscription
         if billing_record is None:
             billing_record = (
@@ -267,6 +286,11 @@ def get_usage(request: Request, db: Session = Depends(get_db), actor: CurrentAct
     )
 
 
+def _require_new_purchases_open() -> None:
+    if settings.billing_new_purchases_paused:
+        raise api_error(status.HTTP_503_SERVICE_UNAVAILABLE, 'BILLING_PURCHASES_PAUSED', 'New purchases are paused')
+
+
 @router.post('/billing/checkout', response_model=BillingCheckoutResponse)
 def create_billing_checkout(
     payload: BillingCheckoutRequest,
@@ -283,8 +307,20 @@ def create_billing_checkout(
             message='Your account is already on Pro.',
             checkout_url=None,
         )
+    _require_new_purchases_open()
     try:
-        checkout = create_checkout_for_user(actor.user, locale=payload.locale)
+        if settings.stripe_checkout_enabled:
+            # Locale selects the advertised Pro terms only. Managed Payments handles buyer eligibility.
+            chinese = (payload.locale or '').strip().lower().startswith('zh')
+            sku = payload.offer or ('pro_pass' if chinese else 'recurring')
+            checkout = create_stripe_checkout(db, actor.user, sku)
+        elif payload.offer:
+            raise api_error(409, 'BILLING_OFFER_UNAVAILABLE', 'This offer is unavailable')
+        else:
+            guard_legacy_checkout(db, actor.user, 'recurring')
+            checkout = create_checkout_for_user(actor.user, locale=payload.locale)
+    except StripeBillingError:
+        raise api_error(503, 'BILLING_CHECKOUT_UNAVAILABLE', 'Checkout is unavailable') from None
     except LemonSqueezyConfigurationError as exc:
         logger.warning('Billing checkout is not configured', exc_info=True)
         raise api_error(status.HTTP_503_SERVICE_UNAVAILABLE, 'LEMONSQUEEZY_NOT_CONFIGURED', 'Billing checkout is not configured') from exc
@@ -300,7 +336,7 @@ def create_billing_checkout(
         page_path='/billing/checkout',
         metadata={
             'plan': payload.plan,
-            'provider': 'lemonsqueezy',
+            'provider': 'stripe' if settings.stripe_checkout_enabled else 'lemonsqueezy',
             'checkout_id': checkout.checkout_id,
         },
     )
@@ -322,6 +358,7 @@ def create_image_credit_pack_checkout(
     if actor.plan == UserPlan.guest:
         raise api_error(status.HTTP_403_FORBIDDEN, 'BILLING_SIGNIN_REQUIRED', 'Please sign in before buying image credits')
 
+    _require_new_purchases_open()
     currency = str(payload.currency or 'usd').lower()
     if currency != 'usd':
         raise api_error(status.HTTP_400_BAD_REQUEST, 'CREDIT_PACK_CURRENCY_UNSUPPORTED', 'Only USD credit pack checkout is available')
@@ -333,12 +370,18 @@ def create_image_credit_pack_checkout(
     message = 'Credit pack checkout is reserved but not connected yet.'
     if currency == 'usd':
         try:
-            checkout = create_image_credit_pack_checkout_for_user(
-                actor.user,
-                pack=IMAGE_CREDIT_PACK_KEY,
-                credits=IMAGE_CREDIT_PACK_CREDITS,
-                locale=payload.locale,
-            )
+            if settings.stripe_checkout_enabled:
+                checkout = create_stripe_checkout(db, actor.user, IMAGE_CREDIT_PACK_KEY)
+            else:
+                guard_legacy_checkout(db, actor.user, IMAGE_CREDIT_PACK_KEY)
+                checkout = create_image_credit_pack_checkout_for_user(
+                    actor.user,
+                    pack=IMAGE_CREDIT_PACK_KEY,
+                    credits=IMAGE_CREDIT_PACK_CREDITS,
+                    locale=payload.locale,
+                )
+        except StripeBillingError:
+            raise api_error(503, 'BILLING_CHECKOUT_UNAVAILABLE', 'Checkout is unavailable') from None
         except LemonSqueezyConfigurationError as exc:
             logger.warning('Credit pack checkout is not configured', exc_info=True)
             raise api_error(status.HTTP_503_SERVICE_UNAVAILABLE, 'LEMONSQUEEZY_NOT_CONFIGURED', 'Credit pack checkout is not configured') from exc
@@ -361,7 +404,7 @@ def create_image_credit_pack_checkout(
             'price': price,
             'placeholder': response_status == 'placeholder',
             'locale': payload.locale,
-            'provider': 'lemonsqueezy' if checkout_url else None,
+            'provider': ('stripe' if settings.stripe_checkout_enabled else 'lemonsqueezy') if checkout_url else None,
             'checkout_id': checkout_id,
         },
     )
@@ -438,6 +481,14 @@ def get_billing_portal(
     subscription = _best_subscription_for_portal(subscriptions)
     if subscription is None:
         raise api_error(status.HTTP_404_NOT_FOUND, 'BILLING_SUBSCRIPTION_NOT_FOUND', 'No subscription was found for this account')
+
+    if subscription.provider == 'stripe':
+        try:
+            portal_url = stripe_portal(db, actor.user, subscription)
+        except StripeBillingError:
+            raise api_error(409, 'BILLING_PORTAL_UNAVAILABLE', 'The billing portal is unavailable') from None
+        db.commit()
+        return BillingPortalResponse(status='ready', portal_url=portal_url, message='Billing portal ready.')
 
     try:
         subscription = _refresh_subscription_portal_urls(db, subscription)

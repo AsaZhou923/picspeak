@@ -3,6 +3,7 @@
 from datetime import date, datetime
 from decimal import Decimal
 import enum
+from uuid import uuid4
 
 from sqlalchemy import (
     Boolean,
@@ -668,12 +669,15 @@ class UsageLedger(Base):
         Index('idx_usage_ledger_user_bill_date', 'user_id', 'bill_date'),
         Index('idx_usage_ledger_type_bill_date', 'usage_type', 'bill_date'),
         Index('idx_usage_ledger_user_type', 'user_id', 'usage_type'),
+        UniqueConstraint('billing_purchase_id', 'billing_action', name='uq_usage_ledger_purchase_action'),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     user_id: Mapped[int] = mapped_column(BigInteger, ForeignKey('users.id'), nullable=False)
     review_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey('reviews.id'))
     task_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey('review_tasks.id'))
+    billing_purchase_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey('billing_purchases.id'))
+    billing_action: Mapped[str | None] = mapped_column(Text)
     usage_type: Mapped[str] = mapped_column(Text, nullable=False)
     amount: Mapped[Decimal] = mapped_column(Numeric(18, 6), nullable=False)
     unit: Mapped[str] = mapped_column(Text, nullable=False)
@@ -738,6 +742,10 @@ class BillingSubscription(Base):
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     user_id: Mapped[int] = mapped_column(BigInteger, ForeignKey('users.id'), nullable=False)
     provider: Mapped[str] = mapped_column(Text, nullable=False, default='lemonsqueezy')
+    purchase_kind: Mapped[str | None] = mapped_column(Text)
+    paid_through: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    superseded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    billing_owner: Mapped[str | None] = mapped_column(Text)
     provider_customer_id: Mapped[str | None] = mapped_column(Text)
     provider_order_id: Mapped[str | None] = mapped_column(Text)
     provider_subscription_id: Mapped[str | None] = mapped_column(Text)
@@ -764,6 +772,87 @@ class BillingSubscription(Base):
     raw_payload: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+
+class BillingCustomerLink(Base):
+    __tablename__ = 'billing_customer_links'
+    __table_args__ = (
+        UniqueConstraint('provider', 'account_id', 'test_mode', 'customer_id', name='uq_billing_customer_external'),
+        UniqueConstraint('provider', 'account_id', 'test_mode', 'user_id', name='uq_billing_customer_user'),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, 'sqlite'), primary_key=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, ForeignKey('users.id'))
+    provider: Mapped[str] = mapped_column(Text)
+    account_id: Mapped[str] = mapped_column(Text)
+    test_mode: Mapped[bool] = mapped_column(Boolean)
+    customer_id: Mapped[str] = mapped_column(Text)
+
+
+class BillingMigrationLink(Base):
+    __tablename__ = 'billing_migration_links'
+    __table_args__ = (
+        UniqueConstraint('test_mode', 'ls_subscription_id', name='uq_billing_migration_source'),
+        UniqueConstraint('account_id', 'test_mode', 'stripe_subscription_id', name='uq_billing_migration_target'),
+        CheckConstraint("status IN ('pending','migrated','failed','opted_out')", name='chk_billing_migration_status'),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, 'sqlite'), primary_key=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, ForeignKey('users.id'))
+    account_id: Mapped[str] = mapped_column(Text)
+    test_mode: Mapped[bool] = mapped_column(Boolean)
+    ls_customer_id: Mapped[str] = mapped_column(Text)
+    ls_subscription_id: Mapped[str] = mapped_column(Text)
+    stripe_customer_id: Mapped[str] = mapped_column(Text)
+    stripe_subscription_id: Mapped[str | None] = mapped_column(Text)
+    batch: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text, default='pending', server_default='pending')
+    cutover_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    snapshot_json: Mapped[dict] = mapped_column(JSONB, default=dict)
+
+
+class BillingPurchase(Base):
+    __tablename__ = 'billing_purchases'
+    __table_args__ = (
+        UniqueConstraint('provider', 'account_id', 'test_mode', 'provider_session_id', name='uq_purchase_session'),
+        UniqueConstraint('provider', 'account_id', 'test_mode', 'payment_intent_id', name='uq_purchase_intent'),
+        UniqueConstraint('provider', 'account_id', 'test_mode', 'invoice_id', name='uq_purchase_invoice'),
+        Index('idx_purchase_user_sku_status', 'user_id', 'sku', 'status'),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, 'sqlite'), primary_key=True)
+    public_id: Mapped[str] = mapped_column(Text, unique=True, default=lambda: str(uuid4()))
+    user_id: Mapped[int] = mapped_column(BigInteger, ForeignKey('users.id'))
+    provider: Mapped[str] = mapped_column(Text)
+    account_id: Mapped[str] = mapped_column(Text)
+    test_mode: Mapped[bool] = mapped_column(Boolean)
+    sku: Mapped[str] = mapped_column(Text)
+    price_id: Mapped[str] = mapped_column(Text)
+    product_id: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text, default='pending', server_default='pending')
+    provider_session_id: Mapped[str | None] = mapped_column(Text)
+    payment_intent_id: Mapped[str | None] = mapped_column(Text)
+    invoice_id: Mapped[str | None] = mapped_column(Text)
+    customer_id: Mapped[str | None] = mapped_column(Text)
+    subscription_id: Mapped[str | None] = mapped_column(Text)
+    amount_total: Mapped[int | None] = mapped_column(Integer)
+    currency: Mapped[str | None] = mapped_column(Text)
+    refunded_amount: Mapped[int] = mapped_column(Integer, default=0, server_default='0')
+    fulfilled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    refunded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class BillingRefund(Base):
+    __tablename__ = 'billing_refunds'
+    __table_args__ = (UniqueConstraint('purchase_id', 'provider_refund_id', name='uq_purchase_refund'),)
+
+    id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, 'sqlite'), primary_key=True)
+    purchase_id: Mapped[int] = mapped_column(BigInteger, ForeignKey('billing_purchases.id'))
+    provider_refund_id: Mapped[str] = mapped_column(Text)
+    amount: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(Text)
 
 
 class BillingActivationCode(Base):
@@ -796,6 +885,7 @@ class BillingWebhookEvent(Base):
     __tablename__ = 'billing_webhook_events'
     __table_args__ = (
         Index('uq_billing_webhook_events_provider_hash', 'provider', 'event_hash', unique=True),
+        UniqueConstraint('provider', 'account_id', 'test_mode', 'provider_event_id', name='uq_billing_event_external'),
         Index('idx_billing_webhook_events_provider_created', 'provider', 'created_at'),
         Index('idx_billing_webhook_events_event_name_created', 'event_name', 'created_at'),
     )
@@ -804,6 +894,8 @@ class BillingWebhookEvent(Base):
     provider: Mapped[str] = mapped_column(Text, nullable=False, default='lemonsqueezy')
     event_name: Mapped[str] = mapped_column(Text, nullable=False)
     event_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    provider_event_id: Mapped[str | None] = mapped_column(Text)
+    account_id: Mapped[str | None] = mapped_column(Text)
     resource_type: Mapped[str | None] = mapped_column(Text)
     resource_id: Mapped[str | None] = mapped_column(Text)
     test_mode: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default='false')
