@@ -237,6 +237,8 @@ class Settings(BaseSettings):
     # Days of api_request_logs to keep; 0 disables the periodic cleanup.
     api_request_log_retention_days: int = 30
     api_request_log_cleanup_batch_size: int = 1000
+    web_vital_retention_days: int = 30
+    web_vital_cleanup_batch_size: int = 1000
     notifications_worker_enabled: bool = True
     notifications_worker_interval_seconds: int = 60
     notification_sweep_interval_seconds: int = 60
