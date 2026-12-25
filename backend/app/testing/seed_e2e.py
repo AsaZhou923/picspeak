@@ -55,6 +55,8 @@ E2E_USER_USERNAME = 'e2e_photographer'
 E2E_GALLERY_PHOTO_PUBLIC_ID = 'pho_e2e_gallery01'
 E2E_GALLERY_REVIEW_PUBLIC_ID = 'rev_e2e_gallery01'
 E2E_GALLERY_SCORE = 8.4
+E2E_EXPIRED_PHOTO_PUBLIC_ID = 'pho_e2e_expired01'
+E2E_EXPIRED_REVIEW_PUBLIC_ID = 'rev_e2e_expired01'
 E2E_GUEST_SCOPE_PREFIX = 'guest_'
 
 
@@ -183,6 +185,39 @@ def _reset_guest_rate_limits(db) -> int:
         .filter(RateLimitCounter.scope.startswith(E2E_GUEST_SCOPE_PREFIX, autoescape=True))
         .delete(synchronize_session=False)
     )
+
+
+def _seed_expired_original_review(db, user: User, gallery_review: Review, now: datetime) -> None:
+    """A private critique whose original was removed by the retention policy."""
+    photo = db.query(Photo).filter(Photo.public_id == E2E_EXPIRED_PHOTO_PUBLIC_ID).first()
+    if photo is None:
+        photo = Photo(
+            public_id=E2E_EXPIRED_PHOTO_PUBLIC_ID,
+            upload_id='upl_e2e_expired01',
+            bucket=settings.object_bucket,
+            object_key=f'user_{E2E_USER_PUBLIC_ID}/e2e/{E2E_EXPIRED_PHOTO_PUBLIC_ID}.jpg',
+            content_type='image/jpeg',
+            size_bytes=1,
+        )
+    photo.owner_user_id = user.id
+    photo.status = PhotoStatus.PURGED
+    photo.original_purged_at = now
+    db.add(photo)
+    db.flush()
+
+    review = db.query(Review).filter(Review.public_id == E2E_EXPIRED_REVIEW_PUBLIC_ID).first()
+    if review is None:
+        review = Review(public_id=E2E_EXPIRED_REVIEW_PUBLIC_ID)
+    review.photo_id = photo.id
+    review.owner_user_id = user.id
+    review.created_at = now
+    review.deleted_at = None
+    for field in (
+        'mode', 'status', 'image_type', 'schema_version', 'result_json', 'final_score',
+        'model_name', 'scorer_model_name', 'writer_model_name',
+    ):
+        setattr(review, field, getattr(gallery_review, field))
+    db.add(review)
 
 
 def seed_e2e_fixtures(*, reset_guest_limits: bool = False) -> dict[str, Any]:
@@ -356,6 +391,7 @@ def seed_e2e_fixtures(*, reset_guest_limits: bool = False) -> dict[str, Any]:
             review.gallery_added_at = now
             db.add(review)
 
+        _seed_expired_original_review(db, user, review, now)
         db.commit()
 
         access_token = _issue_e2e_registered_jwt(user)
@@ -368,6 +404,7 @@ def seed_e2e_fixtures(*, reset_guest_limits: bool = False) -> dict[str, Any]:
             },
             'gallery_review_id': E2E_GALLERY_REVIEW_PUBLIC_ID,
             'gallery_score': E2E_GALLERY_SCORE,
+            'expired_original_review_id': E2E_EXPIRED_REVIEW_PUBLIC_ID,
             'expected_fake_review_score': E2E_FAKE_FINAL_SCORE,
         }
     finally:

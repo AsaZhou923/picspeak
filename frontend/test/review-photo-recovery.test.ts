@@ -9,7 +9,7 @@ const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText;
 
-type Review = { review_id: string; photo_id: string; photo_url: string };
+type Review = { review_id: string; photo_id: string; photo_url: string | null };
 type Hook = { photoUrl: string | null; photoError: boolean; handlePhotoError: () => Promise<void> };
 type Slot = { value?: unknown; deps?: unknown[]; cleanup?: () => void };
 
@@ -95,7 +95,7 @@ function harness(options: {
     } while (changed);
     return hook;
   }
-  return { render, get requests() { return requests; }, get localRefreshes() { return localRefreshes; } };
+  return { render, get review() { return review; }, get requests() { return requests; }, get localRefreshes() { return localRefreshes; } };
 }
 
 const photo = (id: string): Review => ({ review_id: id, photo_id: `photo-${id}`, photo_url: `https://example.test/${id}.jpg` });
@@ -125,6 +125,13 @@ test('a permanently unavailable image gets one recovery request and then an erro
   }
   assert.equal(app.requests, 1);
   assert.equal(hook.photoError, true);
+});
+
+test('an original purged while the page is open keeps the critique and drops the image link', async () => {
+  const app = harness({ fetchReview: async () => ({ ...photo('a'), photo_url: null }) });
+  await app.render(photo('a')).handlePhotoError();
+  assert.equal(app.render().photoError, true);
+  assert.deepEqual(app.review, { ...photo('a'), photo_url: null });
 });
 
 test('a broken local cached preview cannot cause an endless recovery loop', async () => {

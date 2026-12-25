@@ -60,6 +60,18 @@ function FeedbackSession({ review, sourceSurface, onReviewRefresh, token, authLo
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, review.review_id, revision, retry, t]);
 
+  // Only the critique endpoint decides whether the critique itself is still available.
+  async function reloadReview(signal: AbortSignal, failureMessage: string) {
+    try {
+      const latest = await getReview(review.review_id, token!, signal);
+      if (!signal.aborted) onReviewRefresh(latest);
+    } catch (refreshFailure) {
+      if (signal.aborted) return;
+      if (refreshFailure instanceof ApiException && [403, 404].includes(refreshFailure.status)) onReviewRefresh(null, feedback);
+      else setError(failureMessage);
+    }
+  }
+
   async function handleFailure(failure: unknown, signal: AbortSignal, operation: 'save' | 'withdraw' = 'save') {
     if (signal.aborted || !token) return;
     if (failure instanceof ApiException) {
@@ -70,18 +82,16 @@ function FeedbackSession({ review, sourceSurface, onReviewRefresh, token, authLo
       if (failure.code === 'SCORE_FEEDBACK_SCORE_CHANGED') {
         setEligible(false); setFeedback(null); setDraft(null);
         setNotice(t('score_feedback_score_changed')); setError('');
-        try {
-          const latest = await getReview(review.review_id, token, signal);
-          if (!signal.aborted) onReviewRefresh(latest);
-        } catch (refreshFailure) {
-          if (signal.aborted) return;
-          if (refreshFailure instanceof ApiException && [403, 404].includes(refreshFailure.status)) onReviewRefresh(null, feedback);
-          else setError(t('score_feedback_refresh_failed'));
-        }
+        await reloadReview(signal, t('score_feedback_refresh_failed'));
         return;
       }
       if ([403, 404].includes(failure.status)) {
-        setEligible(false); setDraft(null); onReviewRefresh(null, feedback); return;
+        setEligible(false); setDraft(null); setError(t('score_feedback_unavailable'));
+        await reloadReview(signal, t('score_feedback_unavailable'));
+        return;
+      }
+      if (failure.code === 'PHOTO_ORIGINAL_EXPIRED') {
+        setEligible(false); setDraft(null); setEditing(false); setError(t('score_feedback_unavailable')); return;
       }
       if (failure.status === 409) {
         setEligible(false); setError(t('score_feedback_version_changed')); return;

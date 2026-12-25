@@ -17,6 +17,8 @@ import {
 interface ReviewPhotoPanelProps {
   photoUrl: string | null;
   photoError: boolean;
+  /** The stored original was removed; the critique itself is still available. */
+  originalExpired: boolean;
   onImgLoad: (size: { w: number; h: number }) => void;
   onPhotoError: () => void;
   onZoomOpen: () => void;
@@ -44,6 +46,7 @@ function getScoreVersionCopy(locale: 'zh' | 'en' | 'ja') {
 export function ReviewPhotoPanel({
   photoUrl,
   photoError,
+  originalExpired,
   onImgLoad,
   onPhotoError,
   onZoomOpen,
@@ -80,7 +83,7 @@ export function ReviewPhotoPanel({
         </button>
       ) : (
         <div className="flex h-64 items-center justify-center px-6 text-center text-sm text-white/70">
-          {t('review_no_image')}
+          {t(originalExpired ? 'err_photo_original_expired_body' : 'review_no_image')}
         </div>
       )}
     </div>

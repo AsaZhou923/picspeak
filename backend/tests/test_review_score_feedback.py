@@ -362,6 +362,41 @@ class ScoreFeedbackApiTests(unittest.TestCase):
                 self.mutate(is_public=True, share_token=None, gallery_visible=audit != 'approved', gallery_audit_status=audit)
                 self.assertEqual(self.put(user=2).status_code, 404)
 
+    def set_photo_status(self, status):
+        with self.Session() as db:
+            db.get(Photo, 1).status = status
+            db.commit()
+
+    def test_expired_original_keeps_owner_feedback_readable_and_withdrawable(self):
+        saved = self.put('too_low').json()
+        for status in (PhotoStatus.PURGING, PhotoStatus.PURGED):
+            with self.subTest(status=status):
+                self.set_photo_status(status)
+                response = self.client.get(self.path, params={'score_revision': self.revision}, headers=self.headers())
+                self.assertEqual(response.status_code, 200)
+                body = response.json()
+                self.assertFalse(body['eligible'])
+                self.assertEqual((body['reason'], body['role']), ('PHOTO_ORIGINAL_EXPIRED', 'author'))
+                self.assertEqual(body['my_feedback']['feedback_id'], saved['feedback_id'])
+                rejected = self.put('accurate', 1)
+                self.assertEqual((rejected.status_code, rejected.json()['detail']['code']), (410, 'PHOTO_ORIGINAL_EXPIRED'))
+        withdrawn = self.client.request('DELETE', '/api/v1/score-feedback/' + saved['feedback_id'],
+                                        headers=self.headers(), json={'expected_feedback_version': 1})
+        self.assertEqual((withdrawn.status_code, withdrawn.json()['state']), (200, 'withdrawn'))
+
+    def test_expired_original_stays_404_for_other_users_and_expired_history(self):
+        self.mutate(is_public=True, gallery_visible=True, gallery_audit_status='approved')
+        self.set_photo_status(PhotoStatus.PURGED)
+        params = {'score_revision': self.revision}
+        self.assertEqual(self.client.get(self.path, params=params, headers=self.headers(2)).status_code, 404)
+        self.assertEqual(self.put(user=2).status_code, 404)
+        self.mutate(is_public=False, gallery_visible=False, gallery_audit_status='none',
+                    created_at=datetime.now(timezone.utc) - timedelta(days=90))
+        self.assertEqual(self.client.get(self.path, params=params, headers=self.headers()).status_code, 404)
+        self.mutate(created_at=datetime.now(timezone.utc))
+        self.set_photo_status(PhotoStatus.REJECTED)
+        self.assertEqual(self.client.get(self.path, params=params, headers=self.headers()).status_code, 404)
+
     def test_score_changed_conflicts_and_new_snapshot_keeps_old_feedback(self):
         old = self.put('too_low').json()
         self.mutate(final_score=Decimal('7.8'))
