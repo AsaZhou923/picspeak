@@ -5,6 +5,7 @@ import {
   BlogPostViewIncrementResponse,
   BlogPostViewsResponse,
   BillingCheckoutResponse,
+  WalletSelection,
   BillingPortalResponse,
   CreditPackCheckoutResponse,
   GalleryLikeResponse,
@@ -356,24 +357,27 @@ export async function getUsage(token: string, options: UsageOptions = {}): Promi
   return raceWithAbort(usagePromise, options.signal);
 }
 
-export async function createBillingCheckout(token: string, plan: 'pro', locale?: 'zh' | 'en' | 'ja'): Promise<BillingCheckoutResponse> {
+export async function createBillingCheckout(
+  token: string, plan: 'pro', locale?: 'zh' | 'en' | 'ja', wallet?: WalletSelection,
+): Promise<BillingCheckoutResponse> {
   return requestAccountApi<BillingCheckoutResponse>('/billing/checkout', {
     method: 'POST',
-    body: JSON.stringify({ plan, locale }),
+    body: JSON.stringify({ plan, locale, wallet }),
     token,
   });
 }
 
 export async function createImageCreditPackCheckout(
   token: string,
-  payload: { pack?: 'image_credits_300'; currency: 'usd'; locale?: 'zh' | 'en' | 'ja' }
+  payload: { pack?: 'image_credits_300'; currency: 'usd'; locale?: 'zh' | 'en' | 'ja'; wallet?: WalletSelection }
 ): Promise<CreditPackCheckoutResponse> {
   return requestAccountApi<CreditPackCheckoutResponse>('/billing/image-credit-pack/checkout', {
     method: 'POST',
     body: JSON.stringify({
       pack: payload.pack ?? 'image_credits_300',
-      currency: payload.currency,
+      currency: payload.wallet ? 'cny' : payload.currency,
       locale: payload.locale,
+      wallet: payload.wallet,
     }),
     token,
   });

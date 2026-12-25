@@ -37,6 +37,23 @@ test('Pro and credits request checkout directly in each language without collect
   }
 });
 
+test('Chinese wallet checkouts reuse both purchase endpoints with the confirmed local quote', async (t) => {
+  const requests: unknown[] = [];
+  t.mock.method(globalThis, 'fetch', async (input: string, options: RequestInit) => {
+    requests.push([new URL(input).pathname, JSON.parse(String(options.body))]);
+    return Response.json({ status: 'created' });
+  });
+  for (const method of ['alipay', 'wechat_pay']) {
+    const wallet = { method, confirmed_country: 'CN', amount_fen: 2830 };
+    await api.createBillingCheckout('owner-token', 'pro', 'zh', wallet);
+    await api.createImageCreditPackCheckout('owner-token', { currency: 'usd', locale: 'zh', wallet });
+    assert.deepEqual(requests.splice(0), [
+      ['/api/v1/billing/checkout', { plan: 'pro', locale: 'zh', wallet }],
+      ['/api/v1/billing/image-credit-pack/checkout', { pack: 'image_credits_300', currency: 'cny', locale: 'zh', wallet }],
+    ]);
+  }
+});
+
 test('feedback requests bind the displayed score and personal record versions and support cancellation', async (t) => {
   const requests: Array<{ url: URL; options: RequestInit }> = [];
   t.mock.method(globalThis, 'fetch', async (input: string, options: RequestInit) => {

@@ -22,7 +22,7 @@ from app.services.billing_access import stripe_mode_allowed, sync_user_billing_p
 from app.services.generation_credit_reservations import PURCHASED_BALANCE_VERSION, generation_credit_balance_snapshot
 from app.services.notification_events import record_credit_confirmed, record_subscription_changed
 from app.services.product_analytics import record_product_event
-from app.services.stripe_billing import StripeBillingError, stripe_request
+from app.services.stripe_billing import StripeBillingError, checkout_matches, stripe_request
 from app.services.stripe_recurring import INVOICE_LIFECYCLE, process_recurring_event, process_recurring_refund
 
 
@@ -179,9 +179,10 @@ def _checkout(db: Session, receipt: BillingWebhookEvent) -> str:
     sid = receipt.resource_id
     _require(re.fullmatch(r'cs_[a-zA-Z0-9_]+', sid))
     session = stripe_request('GET', f'/checkout/sessions/{sid}', params={'expand[]': 'line_items'})
-    _require(session['id'] == sid and session['livemode'] is (not receipt.test_mode)
-             and (session.get('managed_payments') or {}).get('enabled') is True)
+    _require(session['id'] == sid and session['livemode'] is (not receipt.test_mode))
     purchase, user = _lock_purchase(db, receipt, session)
+    _require(checkout_matches(purchase, session))
+    wallet = purchase.checkout_method != 'managed'
     _require(purchase.provider_session_id == sid and purchase.sku in _ONE_TIME | {'recurring'}
              and session['client_reference_id'] == purchase.public_id)
     items = session['line_items']
@@ -190,7 +191,8 @@ def _checkout(db: Session, receipt: BillingWebhookEvent) -> str:
     price = line['price']
     _require(line['quantity'] == 1 and price['id'] == purchase.price_id
              and purchase.product_id and price['product'] == purchase.product_id
-             and price['currency'] == 'usd' and price['unit_amount'] == 399
+             and price['currency'] == ('cny' if wallet else 'usd')
+             and price['unit_amount'] == (purchase.amount_total if wallet else 399)
              and line['amount_subtotal'] == session['amount_subtotal'] and session['amount_subtotal'] > 0
              and line['currency'] == session['currency'])
     if purchase.sku == 'recurring':
@@ -254,6 +256,11 @@ def _intent(intent_id: str, receipt: BillingWebhookEvent) -> dict:
 def _bind_payment(purchase: BillingPurchase, intent: dict) -> None:
     _require(purchase.payment_intent_id in (None, intent['id']) and intent['status'] == 'succeeded'
              and intent['amount_received'] == intent['amount'] and intent['amount_received'] > 0)
+    if purchase.checkout_method != 'managed':
+        _require(purchase.checkout_method in ('alipay', 'wechat_pay') and purchase.sku in _ONE_TIME
+                 and intent['metadata'].get('checkout_method') == purchase.checkout_method
+                 and intent.get('payment_method_types') == [purchase.checkout_method]
+                 and intent['amount'] == purchase.amount_total and intent['currency'] == purchase.currency == 'cny')
     purchase.payment_intent_id = intent['id']
     purchase.amount_total = intent['amount_received']
     purchase.currency = intent['currency']
@@ -264,10 +271,17 @@ def _payment_fact(receipt: BillingWebhookEvent, purchase: BillingPurchase, sessi
     # refund balance is cumulative, never an incremental sale or refund.
     if session is None and not purchase.refunded_amount:
         return
+    wallet = purchase.checkout_method != 'managed'
+    country = (((session or {}).get('customer_details') or {}).get('address') or {}).get('country')
+    # A mismatch after capture is an operator review. Never silently discard
+    # a paid order, or treat zero Stripe-collected tax as an exemption.
     receipt.payload_json = {**receipt.payload_json, 'payment_fact': {
         'kind': 'image_credit_pack' if purchase.sku == 'image_credits_300' else 'pro_pass',
         'resource_id': purchase.payment_intent_id, 'currency': purchase.currency,
-        'amount': purchase.amount_total, 'tax': ((session or {}).get('total_details') or {}).get('amount_tax'),
+        'checkout_method': purchase.checkout_method,
+        'wallet_country_review': bool(wallet and session and country != 'CN'),
+        'amount': purchase.amount_total,
+        'tax': None if wallet else ((session or {}).get('total_details') or {}).get('amount_tax'),
         'refunded_amount': purchase.refunded_amount, 'paid': session is not None,
     }}
 
@@ -283,21 +297,24 @@ def _refund(db: Session, receipt: BillingWebhookEvent) -> str:
     purchase, user = _lock_purchase(db, receipt, intent)
     _bind_payment(purchase, intent)
     expected = obj['id'] if obj['object'] == 'refund' else None
-    refunded = _sync_refunds(db, purchase, user, expected=expected)
+    refunded = _sync_refunds(
+        db, purchase, user, expected=expected,
+        charge_total=obj['amount_refunded'] if obj['object'] == 'charge' else 0,
+    )
     _payment_fact(receipt, purchase)
     if refunded:
         return 'refunded'
-    if obj['object'] == 'charge':
-        _require(purchase.refunded_amount >= obj['amount_refunded'])
     return 'partial_refund_review' if purchase.refunded_amount else 'refund_not_settled'
 
 
-def _sync_refunds(db: Session, purchase: BillingPurchase, user: User, *, expected: str | None = None) -> bool:
+def _sync_refunds(
+    db: Session, purchase: BillingPurchase, user: User, *, expected: str | None = None, charge_total: int = 0,
+) -> bool:
     # Read the complete current list under the same user lock as fulfillment. A
     # failed or pending refund never contributes to the cumulative total.
     params = {'payment_intent': purchase.payment_intent_id, 'limit': 100}
     seen = set()
-    total = 0
+    total = pending = 0
     while True:
         page = stripe_request('GET', '/refunds', params=params)
         for row in page['data']:
@@ -313,11 +330,17 @@ def _sync_refunds(db: Session, purchase: BillingPurchase, user: User, *, expecte
             refund.status = row['status']
             if refund.status == 'succeeded':
                 total += row['amount']
+            elif refund.status == 'pending' and purchase.checkout_method in ('alipay', 'wechat_pay'):
+                pending += row['amount']
         if not page['has_more']:
             break
         params['starting_after'] = page['data'][-1]['id']
     _require(expected is None or expected in seen)
-    _require(purchase.refunded_amount <= total <= purchase.amount_total)
+    # A wallet charge can report a refund before Stripe confirms settlement.
+    # Acknowledge only amounts explained by the retrieved list. Pending
+    # amounts never revoke access or post a reversal to the ledger.
+    _require(0 <= charge_total <= total + pending <= purchase.amount_total)
+    _require(purchase.refunded_amount <= total)
     purchase.refunded_amount = total
     if total < purchase.amount_total:
         return False

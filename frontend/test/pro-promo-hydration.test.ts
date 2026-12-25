@@ -22,7 +22,7 @@ function promo() {
     '@/components/auth/ClerkSignInTrigger': { default: 'ClerkSignInTrigger' }, '@/components/billing/ActivationCodeModal': { default: 'ActivationCodeModal' },
     '@/lib/auth-context': { useAuth: () => ({ ensureToken: async () => 'free-token' }) },
     '@/lib/i18n': { useI18n: () => ({ locale: 'ja', t: (key: string) => key }) },
-    '@/lib/pro-checkout': { startProCheckout: async () => {}, CN_PRO_CHECKOUT_TIP: '' },
+    '@/lib/pro-checkout': { useProCheckout: () => async () => {}, CN_PRO_CHECKOUT_TIP: '' },
     '@/lib/pro-conversion': { getProPlanBoundaryCopy: () => ({ pro: { features: ['feature'] } }), getProUpgradeTriggerCopy: () => copy },
   };
   const source = fs.readFileSync(new URL('../src/components/marketing/ProPromoCard.tsx', import.meta.url), 'utf8');

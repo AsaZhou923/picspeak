@@ -54,7 +54,7 @@ def config(monkeypatch):
 
 def event(key='1', name='checkout.session.completed'):
     obj = {'object': 'checkout.session', 'id': 'cs_test', 'url': 'sensitive'}
-    if name.startswith('refund.'):
+    if name.startswith('refund.') or name == 'charge.refund.updated':
         obj = {'object': 'refund', 'id': 're_one', 'payment_intent': 'pi_test'}
     return {'id': f'evt_{key}', 'type': name, 'livemode': False, 'data': {'object': obj}}
 
@@ -294,3 +294,116 @@ def test_unmapped_purchase_is_durable_and_retryable(db, monkeypatch):
     hooks.record_credit_confirmed.side_effect = None
     assert hooks.replay_stripe_event(db, 'evt_1') == 'fulfilled'
     assert db.query(UsageLedger).count() == 1
+
+
+def setup_wallet(db, monkeypatch, method, sku, country='CN'):
+    session, intent, refunds = setup(db, monkeypatch, sku)
+    order = db.query(BillingPurchase).one()
+    order.checkout_method, order.amount_total, order.currency = method, 2800, 'cny'
+    db.commit()
+    for obj in (session, intent):
+        obj.update(currency='cny', payment_method_types=[method])
+        obj['metadata']['checkout_method'] = method
+    session.update(amount_subtotal=2800, amount_total=2800, managed_payments={'enabled': False},
+                   customer_details={'address': {'country': country}}, total_details={'amount_tax': 0})
+    line = session['line_items']['data'][0]
+    line.update(amount_subtotal=2800, amount_total=2800, currency='cny')
+    line['price'].update(currency='cny', unit_amount=2800)
+    intent.update(amount_received=2800, amount=2800)
+    return session, intent, refunds
+
+
+@pytest.mark.parametrize('method,sku,country', [
+    ('alipay', 'pro_pass', 'CN'), ('wechat_pay', 'image_credits_300', 'JP'),
+])
+def test_wallet_paid_once_refundable_after_new_checkout_disabled(db, monkeypatch, method, sku, country):
+    from app.services.billing_reconciliation import build_billing_reconciliation
+
+    session, _, refunds = setup_wallet(db, monkeypatch, method, sku, country)
+    monkeypatch.setattr(settings, 'stripe_checkout_enabled', False)
+    session['payment_status'] = 'unpaid'
+    assert hooks.receive_stripe_event(db, event()) == 'payment_pending'
+    session['payment_status'] = 'paid'
+    paid = event('2', 'checkout.session.async_payment_succeeded')
+    assert hooks.receive_stripe_event(db, paid) == 'fulfilled'
+    assert hooks.receive_stripe_event(db, paid) == 'duplicate'
+    row = db.query(BillingWebhookEvent).filter_by(outcome='fulfilled').one()
+    fact = row.payload_json['payment_fact']
+    assert fact['wallet_country_review'] == (country != 'CN')
+    assert fact['tax'] is None and fact['checkout_method'] == method
+    assert db.query(BillingPurchase).one().fulfilled_at
+    refunds.append(dict(refund(2800), currency='cny'))
+    assert hooks.receive_stripe_event(db, event('3', 'refund.updated')) == 'refunded'
+    assert db.query(BillingPurchase).one().refunded_amount == 2800
+    report = build_billing_reconciliation(db.query(BillingWebhookEvent).all(), [], test_mode=True)
+    assert report['by_provider']['stripe']['direct_wallet_totals_cny'] == {
+        method: {'paid_orders': 1, 'gross_fen': 2800, 'refunded_fen': 2800},
+    }
+    assert report['currency_totals']['CNY']['known_gross_cents'] == 2800
+    assert report['currency_totals']['CNY']['tax_unknown_transactions'] == 1
+
+
+@pytest.mark.parametrize('mismatch', ['managed', 'card', 'method', 'intent', 'price', 'currency', 'amount'])
+def test_wallet_refuses_to_grant_on_cross_channel_or_mismatched_amount(db, monkeypatch, mismatch):
+    session, intent, _ = setup_wallet(db, monkeypatch, 'wechat_pay', 'pro_pass')
+    if mismatch == 'managed':
+        session['managed_payments']['enabled'] = True
+    elif mismatch == 'card':
+        session['payment_method_types'].append('card')
+    elif mismatch == 'method':
+        session['metadata']['checkout_method'] = 'alipay'
+    elif mismatch == 'intent':
+        intent['payment_method_types'] = ['card']
+    elif mismatch == 'price':
+        session['line_items']['data'][0]['price']['unit_amount'] = 1
+    elif mismatch == 'currency':
+        session['currency'] = 'usd'
+    else:
+        session['amount_total'] = 1
+    with pytest.raises(HTTPException) as exc:
+        hooks.receive_stripe_event(db, event())
+    assert exc.value.status_code == 503
+    assert not db.query(BillingPurchase).one().fulfilled_at
+    assert db.query(BillingWebhookEvent).one().outcome == 'pending'
+
+
+def test_pending_wallet_refund_explains_charge_but_only_success_reverses_credits(db, monkeypatch):
+    from app.services.billing_monitoring import billing_exceptions
+    from datetime import datetime, timezone
+
+    _, _, refunds = setup_wallet(db, monkeypatch, 'wechat_pay', 'image_credits_300')
+    assert hooks.receive_stripe_event(db, event()) == 'fulfilled'
+    refunds.append(dict(refund(2800, status='pending'), currency='cny'))
+    charge = event('2', 'charge.refunded')
+    charge['data']['object'] = dict(id='ch_test', object='charge', payment_intent='pi_test', amount_refunded=2800)
+    assert hooks.receive_stripe_event(db, charge) == 'refund_not_settled'
+    assert db.query(BillingPurchase).one().refunded_amount == 0
+    assert db.query(UsageLedger).count() == 1
+
+    def pending():
+        now = datetime.now(timezone.utc)
+        return billing_exceptions(db, now=now, start=now - timedelta(days=1), end=now)['pending_wallet_refunds']
+
+    assert pending()['count'] == 1
+    assert hooks.receive_stripe_event(db, event('3', 'refund.created')) == 'refund_not_settled'
+    assert pending()['count'] == 1 and pending()['oldest_seconds'] is not None
+    refunds[0]['status'] = 'succeeded'
+    assert hooks.receive_stripe_event(db, event('4', 'refund.updated')) == 'refunded'
+    assert hooks.receive_stripe_event(db, event('5', 'charge.refund.updated')) == 'refunded'
+    assert pending()['count'] == 0
+    assert db.query(BillingPurchase).one().refunded_amount == 2800
+    assert db.query(UsageLedger).count() == 2
+
+
+@pytest.mark.parametrize('status,amount', [('pending', 1), ('failed', 2800), ('pending', 2801)])
+def test_wallet_unexplained_charge_remains_retryable(db, monkeypatch, status, amount):
+    _, _, refunds = setup_wallet(db, monkeypatch, 'alipay', 'pro_pass')
+    assert hooks.receive_stripe_event(db, event()) == 'fulfilled'
+    refunds.append(dict(refund(amount, status=status), currency='cny'))
+    charge = event('2', 'charge.refunded')
+    charge['data']['object'] = dict(id='ch_test', object='charge', payment_intent='pi_test', amount_refunded=2800)
+    with pytest.raises(HTTPException) as exc:
+        hooks.receive_stripe_event(db, charge)
+    assert exc.value.status_code == 503
+    assert db.query(BillingPurchase).one().refunded_amount == 0
+    assert db.get(User, 1).plan == UserPlan.pro

@@ -25,7 +25,13 @@ export interface UsageSubscription {
   last_payment_status?: string | null;
 }
 
+export type WalletMethod = 'alipay' | 'wechat_pay';
+export type WalletProduct = 'pro_pass' | 'image_credits_300';
+export type WalletOffer = { methods: WalletMethod[]; amount_fen: number };
+export type WalletSelection = { method: WalletMethod; confirmed_country: 'CN'; amount_fen: number };
+
 export interface UsageResponse {
+  wallet_offers?: Partial<Record<WalletProduct, WalletOffer>>;
   plan: 'guest' | 'free' | 'pro';
   quota: {
     daily_total: number | null;
@@ -80,7 +86,7 @@ export interface CreditPackCheckoutResponse {
   status: 'placeholder' | 'created';
   pack: 'image_credits_300';
   credits: number;
-  currency: 'usd';
+  currency: 'usd' | 'cny';
   price: string;
   message: string;
   checkout_url: string | null;

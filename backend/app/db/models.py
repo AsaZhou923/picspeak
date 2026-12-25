@@ -827,6 +827,7 @@ class BillingPurchase(Base):
     account_id: Mapped[str] = mapped_column(Text)
     test_mode: Mapped[bool] = mapped_column(Boolean)
     sku: Mapped[str] = mapped_column(Text)
+    checkout_method: Mapped[str] = mapped_column(Text, default='managed', server_default='managed')
     price_id: Mapped[str] = mapped_column(Text)
     product_id: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(Text, default='pending', server_default='pending')

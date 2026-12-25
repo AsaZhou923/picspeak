@@ -185,6 +185,7 @@ def _stripe_report(events: list, subscriptions: list, test_mode: bool) -> dict:
         groups[event.account_id, fact['resource_id']].append(fact)
 
     totals = {}
+    wallet_totals = {}
     paid = duplicates = refunded = partial = renewals = initial = missing = 0
     refunded_subs = set()
     for (account, _), facts in groups.items():
@@ -192,6 +193,15 @@ def _stripe_report(events: list, subscriptions: list, test_mode: bool) -> dict:
         row = (payments or facts)[0]
         currency = str(row.get('currency') or '').strip().upper()
         bucket = totals.setdefault(currency or 'UNKNOWN', _currency_bucket())
+        # Subset of Stripe totals, not additional sales. CNY alone does not
+        # identify direct checkout because MP can localize prices too.
+        method = row.get('checkout_method')
+        if method in ('alipay', 'wechat_pay') and currency == 'CNY':
+            wallet = wallet_totals.setdefault(method, {'paid_orders': 0, 'gross_fen': 0, 'refunded_fen': 0})
+            if payments:
+                wallet['paid_orders'] += 1
+                wallet['gross_fen'] += row['amount']
+            wallet['refunded_fen'] += max(f['refunded_amount'] for f in facts)
         if payments:
             paid += 1
             duplicates += len(payments) - 1
@@ -229,7 +239,7 @@ def _stripe_report(events: list, subscriptions: list, test_mode: bool) -> dict:
         'gross_unknown_transactions': sum(v['gross_unknown_transactions'] for v in totals.values()),
         'refund_amount_unknown_transactions': missing,
         'processed_callbacks_without_payment_evidence': unmatched,
-        'currency_totals': totals, 'provider_net_settlement': None,
+        'currency_totals': totals, 'provider_net_settlement': None, 'direct_wallet_totals_cny': wallet_totals,
         'refunded_but_still_active_subscriptions': sum(
             s.provider == 'stripe' and s.test_mode is test_mode
             and (s.store_id, s.provider_subscription_id) in refunded_subs and subscription_grants_pro_access(s)

@@ -1,4 +1,4 @@
-"""Server-owned Stripe Managed Payments checkout attempts and portal sessions."""
+"""Server-owned Stripe checkout attempts and portal sessions."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -14,6 +14,7 @@ from app.db.models import (
     BillingCustomerLink, BillingMigrationLink, BillingPurchase, BillingSubscription, BillingWebhookEvent,
     User, UserPlan, UserStatus,
 )
+from app.schemas import WalletSelection
 from app.services.billing_access import active_subscription_for_user, stripe_mode_allowed
 
 
@@ -65,6 +66,37 @@ def stripe_request(method: str, path: str, *, data=None, params=None, idempotenc
     return result
 
 
+_WALLET_SKUS = ('pro_pass', 'image_credits_300')
+
+
+def wallet_offers() -> dict:
+    """Publish server quotes without exposing Stripe identifiers or making provider calls."""
+    if (not settings.stripe_checkout_enabled or not settings.stripe_webhook_enabled
+            or not settings.stripe_webhook_secret or not settings.stripe_account_id
+            or settings.billing_new_purchases_paused or not stripe_mode_allowed()):
+        return {}
+    methods = [name for name, enabled in (
+        ('alipay', settings.stripe_alipay_enabled), ('wechat_pay', settings.stripe_wechat_pay_enabled),
+    ) if enabled]
+    offers = {}
+    if methods:
+        for sku in _WALLET_SKUS:
+            price = getattr(settings, f'stripe_{sku}_cny_price_id')
+            amount = getattr(settings, f'stripe_{sku}_cny_fen')
+            if (price.startswith('price_') and amount > 0 and getattr(settings, f'stripe_{sku}_product_id')
+                    and price != getattr(settings, f'stripe_{sku}_price_id')
+                    and settings.stripe_pro_pass_cny_price_id != settings.stripe_image_credits_300_cny_price_id):
+                offers[sku] = {'methods': methods, 'amount_fen': amount}
+    return offers
+
+
+def require_wallet_offer(sku: str, locale: str | None, wallet: WalletSelection) -> None:
+    offer = wallet_offers().get(sku)
+    if (locale != 'zh' or not offer or wallet.method not in offer['methods']
+            or wallet.confirmed_country != 'CN' or wallet.amount_fen != offer['amount_fen']):
+        raise api_error(409, 'BILLING_OFFER_UNAVAILABLE', 'This payment option is unavailable')
+
+
 def stripe_price_id(sku: str) -> str:
     prices = {
         'recurring': settings.stripe_recurring_price_id,
@@ -82,7 +114,7 @@ def _check_account() -> None:
         raise StripeBillingError('Wrong Stripe account')
 
 
-def _check_price(sku: str, price_id: str) -> str:
+def _check_price(sku: str, price_id: str, currency: str, amount: int) -> str:
     # Two offers have identical amounts and billing intervals. A price lookup
     # alone cannot tell a pass from a credit pack if their settings are swapped.
     products = {
@@ -98,7 +130,7 @@ def _check_price(sku: str, price_id: str) -> str:
     if (
         price.get('id') != price_id or price.get('livemode') is not (not settings.stripe_test_mode)
         or price.get('product') != product or not price.get('active')
-        or price.get('currency') != 'usd' or price.get('unit_amount') != 399
+        or price.get('currency') != currency or price.get('unit_amount') != amount
         or price.get('type') != ('recurring' if sku == 'recurring' else 'one_time')
         or (sku == 'recurring' and (
             recurring.get('interval') != 'month' or recurring.get('interval_count') != 1
@@ -169,20 +201,49 @@ def _checkout_data(user: User, purchase: BillingPurchase) -> dict:
     subscription = purchase.sku == 'recurring'
     target = 'subscription_data' if subscription else 'payment_intent_data'
     destination = settings.frontend_origin + '/account/usage'
-    # Managed Payments enforces buyer eligibility at checkout from the billing
-    # information. No locale-derived country or fallback to standard Payments.
     data = {
-        'managed_payments[enabled]': 'true',
         'mode': 'subscription' if subscription else 'payment',
         'customer': purchase.customer_id, 'client_reference_id': purchase.public_id,
         'line_items[0][price]': purchase.price_id, 'line_items[0][quantity]': '1',
         'success_url': f'{settings.frontend_origin}/payment-success?purchase={purchase.public_id}',
         'cancel_url': destination,
     }
-    for key, value in {'user_public_id': user.public_id, 'purchase_id': purchase.public_id, 'sku': purchase.sku}.items():
+    metadata = {'user_public_id': user.public_id, 'purchase_id': purchase.public_id, 'sku': purchase.sku}
+    if purchase.checkout_method == 'managed':
+        data['managed_payments[enabled]'] = 'true'
+    else:
+        # Only an explicit wallet selection can leave Managed Payments. Never
+        # offer cards or a subscription through this direct checkout.
+        data.update({
+            # Endive filters Dashboard-enabled methods on create. Stripe
+            # still returns the compatible subset in payment_method_types.
+            'allowed_payment_method_types[0]': purchase.checkout_method,
+            'adaptive_pricing[enabled]': 'false',
+            'billing_address_collection': 'required',
+            'locale': 'zh',
+        })
+        if purchase.checkout_method == 'wechat_pay':
+            data['payment_method_options[wechat_pay][client]'] = 'web'
+        metadata['checkout_method'] = purchase.checkout_method
+    for key, value in metadata.items():
         data[f'metadata[{key}]'] = value
         data[f'{target}[metadata][{key}]'] = value
     return data
+
+
+def checkout_matches(purchase: BillingPurchase, session: dict) -> bool:
+    managed = (session.get('managed_payments') or {}).get('enabled')
+    if purchase.checkout_method == 'managed':
+        return managed is True
+    return (
+        purchase.checkout_method in ('alipay', 'wechat_pay') and purchase.sku in _WALLET_SKUS
+        and (managed is False or managed is None)
+        and session.get('mode') == 'payment'
+        and session.get('payment_method_types') == [purchase.checkout_method]
+        and (session.get('metadata') or {}).get('checkout_method') == purchase.checkout_method
+        and session.get('currency') == purchase.currency == 'cny'
+        and session.get('amount_total') == purchase.amount_total and (purchase.amount_total or 0) > 0
+    )
 
 
 def _busy():
@@ -230,12 +291,20 @@ def guard_legacy_checkout(db: Session, user: User, sku: str) -> None:
         raise _busy()
 
 
-def create_stripe_checkout(db: Session, user: User, sku: str) -> StripeCheckout:
+def create_stripe_checkout(
+    db: Session, user: User, sku: str, *, wallet: WalletSelection | None = None, locale: str | None = None,
+) -> StripeCheckout:
     if not (settings.stripe_checkout_enabled and settings.stripe_webhook_enabled and settings.stripe_webhook_secret):
         raise StripeBillingError('Checkout and fulfillment must be configured')
-    price_id = stripe_price_id(sku)
+    if wallet:
+        require_wallet_offer(sku, locale, wallet)
+        method, currency, amount = wallet.method, 'cny', wallet.amount_fen
+        price_id = getattr(settings, f'stripe_{sku}_cny_price_id')
+    else:
+        method, currency, amount = 'managed', 'usd', 399
+        price_id = stripe_price_id(sku)
     _check_account()
-    product_id = _check_price(sku, price_id)
+    product_id = _check_price(sku, price_id, currency, amount)
     _lock_owner(db, user, sku)
     live = None
     purchase = _open_attempt(db, user, sku)
@@ -247,6 +316,14 @@ def create_stripe_checkout(db: Session, user: User, sku: str) -> StripeCheckout:
             or live.get('livemode') is not (not purchase.test_mode)
         ):
             raise StripeBillingError('Mismatched Checkout Session')
+        if (purchase.checkout_method != method and purchase.sku == sku and purchase.status == 'pending'
+                and live.get('status') == 'open' and live.get('payment_status') == 'unpaid'
+                and checkout_matches(purchase, live)):
+            # A cancelled tab leaves an open session. Require Stripe to expire
+            # it before issuing another payable URL for a different method.
+            live = stripe_request('POST', f'/checkout/sessions/{purchase.provider_session_id}/expire')
+            if live.get('id') != purchase.provider_session_id or live.get('status') != 'expired':
+                raise _busy()
         if live.get('status') == 'expired' and purchase.status == 'pending':
             purchase.status = 'expired'
             purchase = None
@@ -254,7 +331,7 @@ def create_stripe_checkout(db: Session, user: User, sku: str) -> StripeCheckout:
             raise _busy()
     if not purchase:
         purchase = BillingPurchase(**_scope(user), sku=sku, price_id=price_id, product_id=product_id, customer_id=_customer(db, user),
-                                   currency='usd', amount_total=399)
+                                   checkout_method=method, currency=currency, amount_total=amount)
         db.add(purchase)
         db.flush()
         attempt_id = purchase.id
@@ -263,7 +340,9 @@ def create_stripe_checkout(db: Session, user: User, sku: str) -> StripeCheckout:
         db.commit()
         _lock_owner(db, user, sku)
         purchase = db.query(BillingPurchase).filter_by(id=attempt_id, **_scope(user)).populate_existing().one()
-    if purchase.status != 'pending' or purchase.sku != sku or purchase.price_id != price_id or purchase.product_id != product_id:
+    if (purchase.status != 'pending' or purchase.sku != sku or purchase.price_id != price_id
+            or purchase.product_id != product_id or purchase.checkout_method != method
+            or purchase.currency != currency or purchase.amount_total != amount):
         raise _busy()
     if not db.query(BillingCustomerLink.id).filter_by(**_scope(user), customer_id=purchase.customer_id).first():
         raise StripeBillingError('Checkout owner mismatch')
@@ -281,7 +360,7 @@ def create_stripe_checkout(db: Session, user: User, sku: str) -> StripeCheckout:
         live.get('status') != 'open' or not str(live.get('id', '')).startswith('cs_')
         or live.get('livemode') is not (not purchase.test_mode)
         or live.get('customer') != purchase.customer_id or live.get('client_reference_id') != purchase.public_id
-        or (live.get('managed_payments') or {}).get('enabled') is not True
+        or not checkout_matches(purchase, live)
         or live.get('mode') != ('subscription' if sku == 'recurring' else 'payment')
     ):
         raise StripeBillingError('Checkout Session not available')

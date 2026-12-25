@@ -53,7 +53,7 @@ from app.services.lemonsqueezy import (
 from app.services.notification_events import record_subscription_changed
 from app.services.product_analytics import record_product_event
 from app.services.stripe_billing import (
-    StripeBillingError, create_stripe_checkout, guard_legacy_checkout, stripe_portal,
+    StripeBillingError, create_stripe_checkout, guard_legacy_checkout, stripe_portal, wallet_offers,
 )
 
 router = APIRouter(tags=['billing'])
@@ -282,6 +282,7 @@ def get_usage(request: Request, db: Session = Depends(get_db), actor: CurrentAct
         subscription=subscription,
         billing_subscription=billing_subscription,
         billing_portal_available=billing_portal_available,
+        wallet_offers=wallet_offers() if actor.plan != UserPlan.guest else {},
         rate_limit={},
     )
 
@@ -310,11 +311,11 @@ def create_billing_checkout(
     _require_new_purchases_open()
     try:
         if settings.stripe_checkout_enabled:
-            # Locale selects the advertised Pro terms only. Managed Payments handles buyer eligibility.
+            # Locale selects Pro terms. Only an explicit wallet choice can change payment handling.
             chinese = (payload.locale or '').strip().lower().startswith('zh')
             sku = payload.offer or ('pro_pass' if chinese else 'recurring')
-            checkout = create_stripe_checkout(db, actor.user, sku)
-        elif payload.offer:
+            checkout = create_stripe_checkout(db, actor.user, sku, wallet=payload.wallet, locale=payload.locale)
+        elif payload.offer or payload.wallet:
             raise api_error(409, 'BILLING_OFFER_UNAVAILABLE', 'This offer is unavailable')
         else:
             guard_legacy_checkout(db, actor.user, 'recurring')
@@ -359,36 +360,30 @@ def create_image_credit_pack_checkout(
         raise api_error(status.HTTP_403_FORBIDDEN, 'BILLING_SIGNIN_REQUIRED', 'Please sign in before buying image credits')
 
     _require_new_purchases_open()
-    currency = str(payload.currency or 'usd').lower()
-    if currency != 'usd':
-        raise api_error(status.HTTP_400_BAD_REQUEST, 'CREDIT_PACK_CURRENCY_UNSUPPORTED', 'Only USD credit pack checkout is available')
-
-    price = IMAGE_CREDIT_PACK_PRICES[currency]
-    checkout_url: str | None = None
-    checkout_id: str | None = None
-    response_status = 'placeholder'
-    message = 'Credit pack checkout is reserved but not connected yet.'
-    if currency == 'usd':
-        try:
-            if settings.stripe_checkout_enabled:
-                checkout = create_stripe_checkout(db, actor.user, IMAGE_CREDIT_PACK_KEY)
-            else:
-                guard_legacy_checkout(db, actor.user, IMAGE_CREDIT_PACK_KEY)
-                checkout = create_image_credit_pack_checkout_for_user(
-                    actor.user,
-                    pack=IMAGE_CREDIT_PACK_KEY,
-                    credits=IMAGE_CREDIT_PACK_CREDITS,
-                    locale=payload.locale,
-                )
-        except StripeBillingError:
-            raise api_error(503, 'BILLING_CHECKOUT_UNAVAILABLE', 'Checkout is unavailable') from None
-        except LemonSqueezyConfigurationError as exc:
-            logger.warning('Credit pack checkout is not configured', exc_info=True)
-            raise api_error(status.HTTP_503_SERVICE_UNAVAILABLE, 'LEMONSQUEEZY_NOT_CONFIGURED', 'Credit pack checkout is not configured') from exc
-        checkout_url = checkout.checkout_url
-        checkout_id = checkout.checkout_id
-        response_status = 'created'
-        message = 'Credit pack checkout created successfully.'
+    currency = 'cny' if payload.wallet else 'usd'
+    if payload.currency != currency:
+        raise api_error(400, 'CREDIT_PACK_CURRENCY_UNSUPPORTED', 'Currency does not match the payment method')
+    price = f'¥{payload.wallet.amount_fen / 100:.2f}' if payload.wallet else IMAGE_CREDIT_PACK_PRICES[currency]
+    try:
+        if settings.stripe_checkout_enabled:
+            checkout = create_stripe_checkout(
+                db, actor.user, IMAGE_CREDIT_PACK_KEY, wallet=payload.wallet, locale=payload.locale,
+            )
+        elif payload.wallet:
+            raise api_error(409, 'BILLING_OFFER_UNAVAILABLE', 'This payment option is unavailable')
+        else:
+            guard_legacy_checkout(db, actor.user, IMAGE_CREDIT_PACK_KEY)
+            checkout = create_image_credit_pack_checkout_for_user(
+                actor.user,
+                pack=IMAGE_CREDIT_PACK_KEY,
+                credits=IMAGE_CREDIT_PACK_CREDITS,
+                locale=payload.locale,
+            )
+    except StripeBillingError:
+        raise api_error(503, 'BILLING_CHECKOUT_UNAVAILABLE', 'Checkout is unavailable') from None
+    except LemonSqueezyConfigurationError as exc:
+        logger.warning('Credit pack checkout is not configured', exc_info=True)
+        raise api_error(status.HTTP_503_SERVICE_UNAVAILABLE, 'LEMONSQUEEZY_NOT_CONFIGURED', 'Credit pack checkout is not configured') from exc
 
     record_product_event(
         db,
@@ -402,21 +397,21 @@ def create_image_credit_pack_checkout(
             'credits': IMAGE_CREDIT_PACK_CREDITS,
             'currency': currency,
             'price': price,
-            'placeholder': response_status == 'placeholder',
+            'placeholder': False,
             'locale': payload.locale,
-            'provider': ('stripe' if settings.stripe_checkout_enabled else 'lemonsqueezy') if checkout_url else None,
-            'checkout_id': checkout_id,
+            'provider': 'stripe' if settings.stripe_checkout_enabled else 'lemonsqueezy',
+            'checkout_id': checkout.checkout_id,
         },
     )
     db.commit()
     return CreditPackCheckoutResponse(
-        status=response_status,
+        status='created',
         pack=IMAGE_CREDIT_PACK_KEY,
         credits=IMAGE_CREDIT_PACK_CREDITS,
         currency=currency,
         price=price,
-        message=message,
-        checkout_url=checkout_url,
+        message='Credit pack checkout created successfully.',
+        checkout_url=checkout.checkout_url,
     )
 
 

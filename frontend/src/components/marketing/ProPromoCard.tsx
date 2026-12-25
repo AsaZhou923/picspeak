@@ -6,9 +6,8 @@ import { useEffect, useState } from 'react';
 import ClerkSignInTrigger from '@/components/auth/ClerkSignInTrigger';
 import ActivationCodeModal from '@/components/billing/ActivationCodeModal';
 import { formatUserFacingError } from '@/lib/error-utils';
-import { useAuth } from '@/lib/auth-context';
 import { useI18n } from '@/lib/i18n';
-import { CN_PRO_CHECKOUT_TIP, startProCheckout } from '@/lib/pro-checkout';
+import { CN_PRO_CHECKOUT_TIP, useProCheckout } from '@/lib/pro-checkout';
 import { getProPlanBoundaryCopy, getProUpgradeTriggerCopy } from '@/lib/pro-conversion';
 
 export type PromoPlan = 'guest' | 'free' | 'pro';
@@ -178,10 +177,10 @@ export default function ProPromoCard({
   fallbackRedirectUrl = '/account/usage',
   className = '',
 }: ProPromoCardProps) {
-  const { ensureToken } = useAuth();
   const { locale, t } = useI18n();
   const [hydrated, setHydrated] = useState(false);
   useEffect(() => setHydrated(true), []);
+  const startProCheckout = useProCheckout();
   const [checkoutLoading, setCheckoutLoading] = useState(false);
   const [activationOpen, setActivationOpen] = useState(false);
   const copy = getPromoCopy(locale);
@@ -196,7 +195,7 @@ export default function ProPromoCard({
 
     setCheckoutLoading(true);
     try {
-      await startProCheckout(ensureToken, locale);
+      await startProCheckout();
     } catch (err) {
       window.alert(formatUserFacingError(t, err, t('usage_checkout_unavailable')));
     } finally {

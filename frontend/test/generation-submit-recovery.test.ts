@@ -21,7 +21,7 @@ function harness(kind: 'general' | 'reference', create: (payload: any, token: st
     '@/lib/api': { createGeneration: create, getGenerationTemplates: async () => ({ credits_table: { medium: { '1024x1536': 2, '1024x1024': 2 } } }), getMyGenerations: async () => ({ items: [] }) },
     '@/lib/types': { ApiException: class extends Error {} }, '@/lib/error-utils': { formatUserFacingError: () => 'localized-error' },
     '@/lib/product-analytics': { trackProductEvent() {}, readProductAttributionSource: () => undefined },
-    '@/lib/hooks/useCreditPackCheckout': { useCreditPackCheckout: () => ({ busy: false }) }, '@/lib/pro-checkout': {},
+    '@/lib/hooks/useCreditPackCheckout': { useCreditPackCheckout: () => ({ busy: false }) }, '@/lib/pro-checkout': { useProCheckout: () => async () => {} },
     '@/features/generations/generation-request': generationRequest,
     '@/features/generations/generation-config': { getTemplateByKey: (key: string) => ({ key, intent: key }), estimateGenerationCredits: () => 2, formatGenerationOutputSpec: () => 'output' },
     '@/features/generations/generation-page-copy': { templateCopyKey, TEMPLATE_COPY_KEYS: { photo_inspiration: templateCopyKey('photo_inspiration') }, QUALITY_COPY_KEYS: { medium: { label: 'medium' }, low: { label: 'low' }, high: { label: 'high' } }, generationCtaKey: () => 'generate', interpolateGenerationCopy: (value: string) => value },

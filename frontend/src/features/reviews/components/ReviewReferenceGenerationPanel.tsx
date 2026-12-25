@@ -91,7 +91,6 @@ export function ReviewReferenceGenerationPanel({
   }, [scope]);
   const [creditsTable, setCreditsTable] = useState<GenerationCreditsTable | null>(null);
   const creditPackCheckout = useCreditPackCheckout({
-    ensureToken,
     locale,
     t,
     disabled: plan === 'guest',

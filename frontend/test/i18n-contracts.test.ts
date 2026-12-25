@@ -102,6 +102,8 @@ test('localized dictionaries preserve placeholders and only retain allowlisted s
       'review_exif_iso',
     ]),
     ja: new Set([
+      'checkout_alipay',
+      'checkout_wechat',
       'filter_date_placeholder',
       'generation_examples_category_ui',
       'generation_summary_separator',

@@ -13,7 +13,7 @@ import { useI18n } from '@/lib/i18n';
 import { formatUserFacingError } from '@/lib/error-utils';
 import { readProductAttributionSource, trackProductEvent } from '@/lib/product-analytics';
 import { useCreditPackCheckout } from '@/lib/hooks/useCreditPackCheckout';
-import { startProCheckout } from '@/lib/pro-checkout';
+import { useProCheckout } from '@/lib/pro-checkout';
 import {
   type GenerationCreditsTable,
   estimateGenerationCredits,
@@ -120,8 +120,8 @@ function GeneratePageContent() {
     : !promptReady
       ? t('generation_submit_disabled_prompt_too_short')
       : '';
+  const startProCheckout = useProCheckout();
   const creditPackCheckout = useCreditPackCheckout({
-    ensureToken,
     locale,
     t,
     disabled: plan === 'guest',
@@ -380,12 +380,12 @@ function GeneratePageContent() {
         },
       });
       try {
-        await startProCheckout(ensureToken, locale);
+        await startProCheckout();
       } catch (err) {
         setError(formatUserFacingError(t, err, t('usage_checkout_unavailable')));
       }
     },
-    [appliedPromptExample, credits, ensureToken, locale, plan, quality, selectedTemplate.key, size, sourceMetadata, t, token]
+    [appliedPromptExample, credits, locale, plan, quality, selectedTemplate.key, size, sourceMetadata, startProCheckout, t, token]
   );
 
   const ctaLabel = t(generationCtaKey({ isGuest, isFreeQualityBlocked, submitting, plan }));

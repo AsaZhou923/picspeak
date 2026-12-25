@@ -9,11 +9,12 @@ import { useAuth } from '@/lib/auth-context';
 import { resolveAuthGate } from '@/lib/auth-gate';
 import { useI18n } from '@/lib/i18n';
 import { formatUserFacingError } from '@/lib/error-utils';
-import { CN_PRO_CHECKOUT_TIP, startProCheckout } from '@/lib/pro-checkout';
+import { CN_PRO_CHECKOUT_TIP, useProCheckout } from '@/lib/pro-checkout';
 
 export default function HomeCheckoutButton() {
   const { t, locale } = useI18n();
-  const { ensureToken, isLoading, userInfo, authUnavailable } = useAuth();
+  const { isLoading, userInfo, authUnavailable } = useAuth();
+  const startProCheckout = useProCheckout();
   const [checkoutLoading, setCheckoutLoading] = useState(false);
   const [activationOpen, setActivationOpen] = useState(false);
   const authGate = resolveAuthGate({ isLoading, userInfo, authUnavailable });
@@ -23,7 +24,7 @@ export default function HomeCheckoutButton() {
 
     setCheckoutLoading(true);
     try {
-      await startProCheckout(ensureToken, locale);
+      await startProCheckout();
     } catch (error) {
       window.alert(formatUserFacingError(t, error, t('usage_checkout_unavailable')));
     } finally {

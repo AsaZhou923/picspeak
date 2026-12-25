@@ -206,6 +206,12 @@ class Settings(BaseSettings):
     # Scope one deployment to a single Stripe account and environment.
     # Webhooks and existing customer portals must survive a checkout rollback.
     stripe_checkout_enabled: bool = False
+    stripe_alipay_enabled: bool = False
+    stripe_wechat_pay_enabled: bool = False
+    stripe_pro_pass_cny_price_id: str = ''
+    stripe_image_credits_300_cny_price_id: str = ''
+    stripe_pro_pass_cny_fen: int = Field(default=0, ge=0, le=99999999)
+    stripe_image_credits_300_cny_fen: int = Field(default=0, ge=0, le=99999999)
     stripe_webhook_enabled: bool = False
     stripe_renewal_grace_hours: int = Field(default=3, ge=0, le=24)
     stripe_test_mode: bool = True

@@ -5,7 +5,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.db.models import BillingPurchase, BillingSubscription, BillingWebhookEvent
+from app.db.models import BillingPurchase, BillingRefund, BillingSubscription, BillingWebhookEvent
 from app.services.billing_access import stripe_mode_allowed
 
 
@@ -47,6 +47,10 @@ def billing_exceptions(db: Session, *, now: datetime, start: datetime, end: date
     obj = event.payload_json['data']['object']
     review = {
         'pending_webhooks': pending,
+        'wallet_country_review': and_(
+            in_window, stripe, event.processed_at.is_not(None),
+            event.payload_json['payment_fact']['wallet_country_review'].as_boolean().is_(True),
+        ),
         'partial_refund_events': and_(in_window, event.outcome.in_((
             'credit_pack_partial_refund_recorded', 'one_time_pro_partial_refund_recorded',
             'payment_partial_refund_recorded', 'partial_refund_review', 'invoice_partial_refund',
@@ -58,6 +62,22 @@ def billing_exceptions(db: Session, *, now: datetime, start: datetime, end: date
                                      event.outcome.in_(('ignored_user_not_found', 'ignored_identity_mismatch'))),
     }
     if settings.stripe_account_id and stripe_mode_allowed():
+        # Count pending wallet refunds once, even when several events describe
+        # them. A charge event can arrive before the first refund event.
+        first_seen = select(func.min(event.created_at)).where(
+            stripe, event.resource_id == BillingRefund.provider_refund_id,
+            event.event_name.in_(('refund.created', 'refund.updated', 'charge.refund.updated')),
+        ).scalar_subquery()
+        unresolved = select(BillingRefund.id, first_seen.label('received')).join(
+            purchase, BillingRefund.purchase_id == purchase.id,
+        ).where(scoped_orders, purchase.checkout_method.in_(('alipay', 'wechat_pay')),
+                BillingRefund.status == 'pending').subquery()
+        count, oldest = db.execute(select(func.count(unresolved.c.id), func.min(unresolved.c.received))).one()
+        if oldest and oldest.tzinfo is None:
+            oldest = oldest.replace(tzinfo=timezone.utc)
+        result['pending_wallet_refunds'] = {
+            'count': count, 'oldest_seconds': int((now - oldest).total_seconds()) if oldest else None,
+        }
         # A failed fulfillment rolls back purchase updates. Its signed event
         # survives independently. Match it to a local session before alerting.
         # A paid subscription checkout can be linked before invoice.paid

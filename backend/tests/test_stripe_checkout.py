@@ -65,6 +65,10 @@ def provider(monkeypatch):
         if path == '/customers':
             return {'id': 'cus_owner', 'livemode': False}
         if path.startswith('/prices/'):
+            if path.endswith('_cny'):
+                product = 'prod_pass' if 'pro_pass' in path else 'prod_pack'
+                return dict(id=path.split('/')[-1], active=True, product=product, livemode=False,
+                            type='one_time', currency='cny', unit_amount=2800)
             recurring = path == '/prices/price_recurring'
             product = 'prod_pro' if recurring else ('prod_pass' if path == '/prices/price_pro_pass' else 'prod_pack')
             return dict(id=path.split('/')[-1], active=True, product=product, livemode=False,
@@ -75,7 +79,16 @@ def provider(monkeypatch):
             sessions[sid] = dict(id=sid, livemode=False, mode=data['mode'], status='open', customer=data['customer'],
                                  managed_payments={'enabled': True}, client_reference_id=data['client_reference_id'],
                                  url=f'https://checkout.stripe.com/{sid}')
+            sessions[sid]['payment_status'] = 'unpaid'
+            if 'allowed_payment_method_types[0]' in data:
+                sessions[sid].update(managed_payments=None, payment_method_types=[data['allowed_payment_method_types[0]']],
+                                     metadata={'checkout_method': data['metadata[checkout_method]']},
+                                     currency='cny', amount_total=2800)
             return sessions[sid]
+        if path.endswith('/expire'):
+            live = sessions[path.split('/')[-2]]
+            live['status'] = 'expired'
+            return live
         if path == '/billing_portal/sessions':
             return dict(customer=data['customer'], url='https://billing.stripe.com/session', livemode=False)
         if path.startswith('/checkout/sessions/'):
@@ -335,3 +348,94 @@ def test_legacy_provider_still_creates_checkout_when_stripe_disabled(shop, provi
         assert result.status == 'created' and result.checkout_url == legacy.return_value.checkout_url
         legacy.assert_called_once_with(user, locale='zh')
     assert not provider[0]
+
+
+@pytest.fixture
+def wallets(monkeypatch):
+    for key in ('alipay', 'wechat_pay'):
+        monkeypatch.setattr(settings, f'stripe_{key}_enabled', True)
+    for sku in ('pro_pass', 'image_credits_300'):
+        monkeypatch.setattr(settings, f'stripe_{sku}_cny_price_id', f'price_{sku}_cny')
+        monkeypatch.setattr(settings, f'stripe_{sku}_cny_fen', 2800)
+    return dict(method='alipay', amount_fen=2800, confirmed_country='CN')
+
+
+@pytest.mark.parametrize('method', ('alipay', 'wechat_pay'))
+@pytest.mark.parametrize('sku', ('pro_pass', 'image_credits_300'))
+def test_chinese_wallet_is_explicit_single_method_and_reusable(shop, provider, wallets, method, sku):
+    db, user = shop
+    calls, _ = provider
+    wallets['method'] = method
+    assert stripe.wallet_offers()[sku] == {'amount_fen': 2800, 'methods': ['alipay', 'wechat_pay']}
+    for _ in range(2):
+        if sku == 'pro_pass':
+            request = BillingCheckoutRequest(plan='pro', locale='zh', wallet=wallets)
+            response = billing.create_billing_checkout(request, db, CurrentActor(user))
+        else:
+            request = CreditPackCheckoutRequest(locale='zh', currency='cny', wallet=wallets)
+            response = billing.create_image_credit_pack_checkout(request, db, CurrentActor(user))
+            assert (response.currency, response.price) == ('cny', '¥28.00')
+        assert response.checkout_url == 'https://checkout.stripe.com/cs_test_0'
+    purchase = db.query(BillingPurchase).one()
+    assert (purchase.checkout_method, purchase.amount_total, purchase.currency) == (method, 2800, 'cny')
+    [data] = [call[2] for call in calls if call[1] == '/checkout/sessions']
+    assert 'managed_payments[enabled]' not in data
+    assert 'payment_method_types[0]' not in data
+    assert data['allowed_payment_method_types[0]'] == method
+    assert data['mode'] == 'payment' and data['line_items[0][price]'] == f'price_{sku}_cny'
+    assert data['payment_intent_data[metadata][checkout_method]'] == method
+    assert data['billing_address_collection'] == 'required'
+    assert data.get('payment_method_options[wechat_pay][client]') == ('web' if method == 'wechat_pay' else None)
+
+
+def test_wallet_disabled_wrong_quote_or_non_chinese_never_falls_back(shop, provider, wallets, monkeypatch):
+    db, user = shop
+    calls, _ = provider
+    for locale, offer, amount in [('en', 'pro_pass', 2800), ('ja', None, 2800), ('zh', 'recurring', 2800), ('zh', None, 1)]:
+        payload = BillingCheckoutRequest(plan='pro', locale=locale, offer=offer, wallet=dict(wallets, amount_fen=amount))
+        with pytest.raises(HTTPException) as exc:
+            billing.create_billing_checkout(payload, db, CurrentActor(user))
+        assert exc.value.status_code == 409
+    for key in ('stripe_checkout_enabled', 'stripe_alipay_enabled', 'stripe_webhook_enabled'):
+        with patch.object(settings, key, False):
+            assert 'alipay' not in stripe.wallet_offers().get('pro_pass', {}).get('methods', [])
+            with pytest.raises(HTTPException):
+                billing.create_billing_checkout(BillingCheckoutRequest(plan='pro', locale='zh', wallet=wallets),
+                                                db, CurrentActor(user))
+            with pytest.raises(HTTPException):
+                billing.create_image_credit_pack_checkout(
+                    CreditPackCheckoutRequest(locale='zh', currency='cny', wallet=wallets), db, CurrentActor(user))
+    assert not calls and not db.query(BillingPurchase).count()
+    monkeypatch.setattr(settings, 'stripe_pro_pass_cny_fen', 1234)
+    with pytest.raises(HTTPException):
+        billing.create_billing_checkout(BillingCheckoutRequest(
+            plan='pro', locale='zh', wallet=dict(wallets, amount_fen=1234)), db, CurrentActor(user))
+    assert not db.query(BillingPurchase).count()
+
+
+@pytest.mark.parametrize('override', [
+    {'method': 'card'}, {'amount_fen': '2800'}, {'confirmed_country': 'JP'}, {'price_id': 'price_fake'},
+])
+def test_wallet_request_rejects_untrusted_fields(wallets, override):
+    with pytest.raises(ValueError):
+        BillingCheckoutRequest(plan='pro', locale='zh', wallet=wallets | override)
+    wallets.pop('confirmed_country')
+    with pytest.raises(ValueError):
+        CreditPackCheckoutRequest(locale='zh', currency='cny', wallet=wallets)
+
+
+def test_changing_method_expires_only_an_open_unpaid_attempt(shop, provider, wallets):
+    db, user = shop
+    calls, sessions = provider
+    actor = CurrentActor(user)
+    billing.create_billing_checkout(BillingCheckoutRequest(plan='pro', locale='zh'), db, actor)
+    assert sessions['cs_test_0']['managed_payments']['enabled']
+    wallet = BillingCheckoutRequest(plan='pro', locale='zh', wallet=wallets)
+    billing.create_billing_checkout(wallet, db, actor)
+    assert sessions['cs_test_0']['status'] == 'expired'
+    assert db.query(BillingPurchase).filter_by(status='pending').one().checkout_method == 'alipay'
+    sessions['cs_test_1']['payment_status'] = 'paid'
+    with pytest.raises(HTTPException) as exc:
+        billing.create_billing_checkout(BillingCheckoutRequest(plan='pro', locale='zh'), db, actor)
+    assert exc.value.status_code == 409
+    assert [path for _, path, _, _ in calls if path.endswith('/expire')] == ['/checkout/sessions/cs_test_0/expire']

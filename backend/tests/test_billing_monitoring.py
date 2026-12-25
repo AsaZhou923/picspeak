@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.core.config import settings
-from app.db.models import BillingPurchase, BillingSubscription, BillingWebhookEvent, User
+from app.db.models import BillingPurchase, BillingRefund, BillingSubscription, BillingWebhookEvent, User
 from app.services import stripe_webhooks
 from app.services.billing_monitoring import billing_exceptions
 from app.services.operational_health import (
@@ -34,7 +34,7 @@ def db(monkeypatch):
     monkeypatch.delenv('PICSPEAK_STRIPE_REPLAY_EXECUTE', raising=False)
     engine = create_engine('sqlite://')
     tables = MetaData()
-    for model in (User, BillingWebhookEvent, BillingSubscription, BillingPurchase):
+    for model in (User, BillingWebhookEvent, BillingSubscription, BillingPurchase, BillingRefund):
         table = model.__table__.to_metadata(tables)
         for column in table.columns:
             if isinstance(column.type, JSONB):
@@ -132,6 +132,11 @@ def test_review_events_in_window_and_scope_only(db, monkeypatch):
             item.provider = 'lemonsqueezy'
         item.created_at = item.processed_at = NOW - timedelta(minutes=5)
         db.add(item)
+    mismatch = receipt(3)
+    mismatch.created_at = mismatch.processed_at = NOW - timedelta(minutes=7)
+    mismatch.outcome = 'fulfilled'
+    mismatch.payload_json['payment_fact'] = {'wallet_country_review': True}
+    db.add(mismatch)
     old = receipt(4)
     old.outcome = 'dispute_manual_review'
     old.processed_at = OLDER
@@ -140,6 +145,7 @@ def test_review_events_in_window_and_scope_only(db, monkeypatch):
     metrics = summary(db)
     assert metrics['partial_refund_events'] == {'count': 2, 'oldest_seconds': 300}
     assert metrics['dispute_events']['count'] == 1
+    assert metrics['wallet_country_review']['count'] == 1
     assert metrics['pending_webhooks'] == {'count': 0, 'oldest_seconds': None}
     monkeypatch.setattr(settings, 'stripe_account_id', '')
     assert 'paid_unfulfilled' not in summary(db)

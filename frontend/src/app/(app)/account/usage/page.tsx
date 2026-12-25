@@ -25,7 +25,8 @@ import {
   openExternalCheckoutWindow,
 } from '@/lib/external-checkout-window';
 import { useCreditPackCheckout } from '@/lib/hooks/useCreditPackCheckout';
-import { notifyBillingChange, rememberCheckoutReturnPath, watchBillingChanges } from '@/lib/checkout-return';
+import { usePrepareCheckout } from '@/components/billing/CheckoutProvider';
+import { notifyBillingChange, watchBillingChanges } from '@/lib/checkout-return';
 import { getProPlanBoundaryCopy, getUsageDecisionCopy, type ProConversionLocale } from '@/lib/pro-conversion';
 import { activationUiCopy, fixedSubscriptionCopy, formatSubscriptionDate, getBillingStatusNotice, getSubscriptionTermCopy } from '@/lib/usage-page-copy';
 
@@ -146,12 +147,12 @@ export default function UsagePage() {
   const [error, setError] = useState('');
   const [billingMessage, setBillingMessage] = useState('');
   const [billingModalOpen, setBillingModalOpen] = useState(false);
+  const prepareCheckout = usePrepareCheckout();
   const [checkoutLoading, setCheckoutLoading] = useState(false);
   const [portalLoading, setPortalLoading] = useState(false);
   const [activationModalOpen, setActivationModalOpen] = useState(false);
   const closeBillingModal = useCallback(() => setBillingModalOpen(false), []);
   const creditPackCheckout = useCreditPackCheckout({
-    ensureToken,
     locale,
     t,
     onMessage: (message) => {
@@ -220,13 +221,14 @@ export default function UsagePage() {
       return;
     }
 
-    rememberCheckoutReturnPath();
-    const checkoutWindow = openExternalCheckoutWindow(t('usage_checkout_loading'));
+    let checkoutWindow: Window | null = null;
     setCheckoutLoading(true);
     setBillingMessage('');
     try {
-      const token = await ensureToken();
-      const response: BillingCheckoutResponse = await createBillingCheckout(token, 'pro', locale);
+      const ready = await prepareCheckout('pro_pass');
+      if (!ready) return;
+      checkoutWindow = ready.checkoutWindow;
+      const response: BillingCheckoutResponse = await createBillingCheckout(ready.token, 'pro', locale, ready.wallet);
       if (response.checkout_url) {
         if (!navigateExternalCheckoutWindow(checkoutWindow, response.checkout_url)) {
           throw new Error('Checkout window was blocked');

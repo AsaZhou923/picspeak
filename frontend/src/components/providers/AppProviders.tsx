@@ -3,6 +3,7 @@
 import type { ReactNode } from 'react';
 import { Suspense } from 'react';
 import { ClerkProvider } from '@clerk/nextjs';
+import { CheckoutProvider } from '@/components/billing/CheckoutProvider';
 import { AuthProvider } from '@/lib/auth-context';
 import { getClerkLocalization } from '@/lib/clerk-localization';
 import { I18nProvider, useI18n, type Locale } from '@/lib/i18n';
@@ -24,10 +25,12 @@ function RouteScopedProviders({ children }: { children: ReactNode }) {
       <ThemeProvider>
         <AuthProvider>
           <NotificationProvider>
-            <Suspense fallback={null}>
-              <ProductAnalyticsProvider>{null}</ProductAnalyticsProvider>
-            </Suspense>
-            {children}
+            <CheckoutProvider>
+              <Suspense fallback={null}>
+                <ProductAnalyticsProvider>{null}</ProductAnalyticsProvider>
+              </Suspense>
+              {children}
+            </CheckoutProvider>
           </NotificationProvider>
         </AuthProvider>
       </ThemeProvider>
