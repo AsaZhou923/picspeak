@@ -1,5 +1,21 @@
 [
   {
+    "id": "2026-12-25-expired-photo-critiques-stay-open",
+    "date": "2026-12-25",
+    "showPopup": false,
+    "title": "元画像の保存期間が過ぎても講評を閲覧できます",
+    "summary": "元画像が保存期間を過ぎて削除された後も、ご自身の講評・点数・アドバイスを確認できます。画像の期限切れはページ上でお知らせします。",
+    "docPath": "docs/changelog/CHANGELOG.md#2026-12-25-expired-photo-critiques-stay-open",
+    "sections": [
+      {
+        "title": "メッセージセンター",
+        "items": [
+          "読み込みに失敗したときはエラーだけを表示し、「まだメッセージはありません」を同時に表示しないようにしました。"
+        ]
+      }
+    ]
+  },
+  {
     "id": "2026-12-10-prebuilt-language-pages",
     "date": "2026-12-10",
     "showPopup": false,

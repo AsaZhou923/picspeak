@@ -733,6 +733,29 @@ class ReadinessProbeTests(unittest.TestCase):
             any('timed out' in str(call.args[0]) for call in main_logger.warning.call_args_list),
         )
 
+    def test_unmatched_paths_and_methods_use_the_error_envelope_without_warnings(self) -> None:
+        with (
+            patch('app.main._schedule_audit_task'),
+            patch('app.main.worker.start'),
+            patch('app.main.worker.stop'),
+            self.assertNoLogs('app.main', level='WARNING'),
+        ):
+            with TestClient(app) as client:
+                missing = client.get('/api/v1/does-not-exist')
+                wrong_method = client.post('/healthz')
+
+        for response, status_code, code, message in (
+            (missing, 404, 'NOT_FOUND', 'Not Found'),
+            (wrong_method, 405, 'METHOD_NOT_ALLOWED', 'Method Not Allowed'),
+        ):
+            with self.subTest(status_code=status_code):
+                self.assertEqual(response.status_code, status_code)
+                self.assertEqual(set(response.json()), {'error'})
+                error = response.json()['error']
+                self.assertEqual((error['code'], error['message']), (code, message))
+                self.assertEqual(error['request_id'], response.headers['x-request-id'])
+        self.assertIn('GET', wrong_method.headers['allow'])
+
     def test_healthz_stays_lightweight_without_touching_db(self) -> None:
         with (
             patch('app.main._schedule_audit_task') as schedule_audit,

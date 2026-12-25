@@ -54,19 +54,29 @@ test('November 17 updates keep their no-popup maintenance entries in every local
   }
 });
 
-test('prebuilt language pages record is the latest update in every locale without a popup', () => {
+test('expired photo critiques record is the latest update in every locale without a popup', () => {
   for (const locale of ['zh', 'en', 'ja'] as const) {
     const latest = getLatestProductUpdate(locale);
     assert.ok(latest);
-    assert.equal(latest.id, '2026-12-10-prebuilt-language-pages');
-    assert.equal(latest.date, '2026-12-10');
+    assert.equal(latest.id, '2026-12-25-expired-photo-critiques-stay-open');
+    assert.equal(latest.date, '2026-12-25');
     assert.doesNotMatch(latest.title + latest.summary, /准备中|尚未发布|upcoming|not yet released|準備中|まだ公開/i);
     assert.equal(latest.showPopup, false);
     assert.equal(shouldShowProductUpdatePopup(latest), false);
     assert.equal(latest.docPath, `docs/changelog/CHANGELOG.md#${latest.id}`);
   }
-  assert.equal(getLatestProductUpdateDate('zh'), '2026-12-10');
-  assert.equal(getLatestProductUpdateDate(), '2026-12-10');
+  assert.equal(getLatestProductUpdateDate('zh'), '2026-12-25');
+  assert.equal(getLatestProductUpdateDate(), '2026-12-25');
+});
+
+test('prebuilt language pages record stays in every locale without a popup', () => {
+  for (const locale of ['zh', 'en', 'ja'] as const) {
+    const entry = getProductUpdates(locale).find((item) => item.id === '2026-12-10-prebuilt-language-pages');
+    assert.ok(entry);
+    assert.equal(entry.date, '2026-12-10');
+    assert.equal(entry.showPopup, false);
+    assert.equal(shouldShowProductUpdatePopup(entry), false);
+  }
 });
 
 test('Gallery withdrawal record stays in every locale without a popup', () => {

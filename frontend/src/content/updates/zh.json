@@ -1,5 +1,21 @@
 [
   {
+    "id": "2026-12-25-expired-photo-critiques-stay-open",
+    "date": "2026-12-25",
+    "showPopup": false,
+    "title": "原图过期后，点评仍可正常查看",
+    "summary": "照片原图超过保存期限被清理后，你仍可查看自己的点评、分数和建议，页面会说明原图已过期。",
+    "docPath": "docs/changelog/CHANGELOG.md#2026-12-25-expired-photo-critiques-stay-open",
+    "sections": [
+      {
+        "title": "消息中心",
+        "items": [
+          "加载失败时只显示错误提示，不再同时出现“暂时没有消息”。"
+        ]
+      }
+    ]
+  },
+  {
     "id": "2026-12-10-prebuilt-language-pages",
     "date": "2026-12-10",
     "showPopup": false,

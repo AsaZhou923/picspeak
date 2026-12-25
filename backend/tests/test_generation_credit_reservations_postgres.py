@@ -292,6 +292,7 @@ class GenerationCreditReservationPostgresTests(unittest.TestCase):
 
     def test_generation_claim_gate_keeps_global_running_count_within_limit(self) -> None:
         engine = create_engine(TEST_DATABASE_URL, pool_pre_ping=True)
+        self.addCleanup(engine.dispose)
         Session = sessionmaker(bind=engine, expire_on_commit=False)
         suffix = uuid4().hex
 
@@ -323,6 +324,16 @@ class GenerationCreditReservationPostgresTests(unittest.TestCase):
             db.add_all(tasks)
             db.commit()
             task_ids = [task.id for task in tasks]
+            user_id = user.id
+
+        def remove_fixture() -> None:
+            # A committed RUNNING row would hold the global claim gate for the next run.
+            with Session() as db:
+                db.query(ImageGenerationTask).filter(ImageGenerationTask.id.in_(task_ids)).delete(synchronize_session=False)
+                db.query(User).filter(User.id == user_id).delete(synchronize_session=False)
+                db.commit()
+
+        self.addCleanup(remove_fixture)
 
         barrier = threading.Barrier(2)
         outcomes: list[bool] = []
@@ -348,7 +359,9 @@ class GenerationCreditReservationPostgresTests(unittest.TestCase):
         self.assertFalse(any(thread.is_alive() for thread in threads))
         self.assertCountEqual(outcomes, [True, False])
         with Session() as db:
-            running = db.query(ImageGenerationTask).filter(ImageGenerationTask.status == TaskStatus.RUNNING).count()
+            running = db.query(ImageGenerationTask).filter(
+                ImageGenerationTask.id.in_(task_ids), ImageGenerationTask.status == TaskStatus.RUNNING,
+            ).count()
             self.assertEqual(running, 1)
 
     def test_terminal_event_outbox_delivery_is_durable_and_idempotent(self) -> None:

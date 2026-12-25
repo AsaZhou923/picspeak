@@ -80,7 +80,11 @@ export function useReviewPhoto({
       const refreshedRemote = latestReview.photo_url
         ? `${latestReview.photo_url}${latestReview.photo_url.includes('?') ? '&' : '?'}retry=${Date.now()}`
         : null;
-      if (!refreshedRemote) return false;
+      if (!refreshedRemote) {
+        // The original was purged while the page was open: keep the critique, drop the link.
+        setReview(latestReview);
+        return false;
+      }
 
       setReview(latestReview);
       setPhotoError(false);
