@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { Show, SignInButton, SignUpButton, UserButton } from '@clerk/nextjs';
-import { BadgeDollarSign, Bell, ChevronDown, ChevronRight, Clock, Heart, Moon, Repeat2, Sun, UserRound, Wand2 } from 'lucide-react';
+import { Bell, ChevronDown, ChevronRight, Clock, Heart, Moon, Repeat2, Sun, UserRound, Wand2 } from 'lucide-react';
 import { usePathname, useRouter } from 'next/navigation';
 import { KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { useAuth } from '@/lib/auth-context';
@@ -122,7 +122,6 @@ function QuickLinksMenu() {
       label: locale === 'zh' ? '公开作品主页' : locale === 'ja' ? '公開作品プロフィール' : 'Public portfolio',
       icon: UserRound,
     }] : []),
-    { href: '/affiliate', label: t('nav_affiliate'), icon: BadgeDollarSign },
   ] as Array<{
     href: string;
     label: string;

@@ -72,13 +72,6 @@ export default function sitemap(): MetadataRoute.Sitemap {
     },
     // Public single-URL pages. They are multilingual/mixed-language pages, not locale alternates.
     {
-      url: `${siteConfig.url}/affiliate`,
-      lastModified: SEO_CONTENT_LAST_MODIFIED,
-      changeFrequency: 'weekly',
-      priority: 0.8,
-      alternates: singleUrlAlternates('/affiliate'),
-    },
-    {
       url: `${siteConfig.url}/privacy`,
       lastModified: new Date('2026-11-13'),
       changeFrequency: 'yearly',

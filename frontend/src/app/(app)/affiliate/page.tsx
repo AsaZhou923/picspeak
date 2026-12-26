@@ -17,7 +17,7 @@ export default function AffiliatePage() {
     site: siteConfig,
     items: [
       { name: siteConfig.name, path: '/en' },
-      { name: 'Affiliate Program', path: '/affiliate' },
+      { name: 'Affiliate support', path: '/affiliate' },
     ],
   });
 

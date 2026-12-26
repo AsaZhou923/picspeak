@@ -691,6 +691,7 @@ class UsageSubscription(BaseModel):
     renews_at: datetime | None = None
     ends_at: datetime | None = None
     current_period_ends_at: datetime | None = None
+    renewal_pending_until: datetime | None = None
     last_payment_status: str | None = None
 
 
@@ -706,7 +707,21 @@ class UsageGenerationCredits(BaseModel):
     available_total: int | None = None
 
 
+class WalletOffer(BaseModel):
+    methods: list[Literal['alipay', 'wechat_pay']]
+    amount_fen: int
+
+
+class WalletSelection(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+
+    method: Literal['alipay', 'wechat_pay']
+    confirmed_country: Literal['CN']
+    amount_fen: int = Field(strict=True, gt=0, le=99999999)
+
+
 class UsageResponse(BaseModel):
+    wallet_offers: dict[str, WalletOffer] = Field(default_factory=dict)
     plan: str
     quota: UsageQuota
     generation_credits: UsageGenerationCredits
@@ -718,7 +733,9 @@ class UsageResponse(BaseModel):
 
 
 class BillingCheckoutRequest(BaseModel):
+    wallet: WalletSelection | None = None
     plan: str = Field(pattern='^(pro)$')
+    offer: str | None = Field(default=None, pattern='^(pro_pass|recurring)$')
     locale: str | None = Field(default=None, max_length=16)
 
 
@@ -730,8 +747,9 @@ class BillingCheckoutResponse(BaseModel):
 
 
 class CreditPackCheckoutRequest(BaseModel):
+    wallet: WalletSelection | None = None
     pack: str = Field(default='image_credits_300', pattern='^(image_credits_300)$')
-    currency: str = Field(default='usd', pattern='^(usd|rmb)$')
+    currency: str = Field(default='usd', pattern='^(usd|rmb|cny)$')
     locale: str | None = Field(default=None, max_length=16)
 
 

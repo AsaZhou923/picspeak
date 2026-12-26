@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.api.deps import CurrentActor, get_current_actor, get_db
 from app.api.routers import review_create
 from app.db.models import (
-    IdempotencyKey, Photo, PhotoStatus, Review, ReviewQuotaReservation,
+    BillingPurchase, IdempotencyKey, Photo, PhotoStatus, Review, ReviewQuotaReservation,
     ReviewTask, UsageLedger, User, UserPlan, UserStatus,
 )
 from app.schemas import ReviewResult
@@ -32,7 +32,7 @@ class SynchronousReviewIdempotencyTests(unittest.TestCase):
     def setUp(self):
         self.engine = sa.create_engine('sqlite://', connect_args={'check_same_thread': False}, poolclass=StaticPool)
         metadata = sa.MetaData()
-        for model in [User, Photo, ReviewTask, Review, UsageLedger, ReviewQuotaReservation, IdempotencyKey]:
+        for model in [User, Photo, ReviewTask, Review, BillingPurchase, UsageLedger, ReviewQuotaReservation, IdempotencyKey]:
             table = model.__table__.to_metadata(metadata)
             for column in table.columns:
                 if isinstance(column.type, JSONB):

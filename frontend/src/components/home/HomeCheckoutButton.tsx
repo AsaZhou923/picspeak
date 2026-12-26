@@ -8,11 +8,13 @@ import ActivationCodeModal from '@/components/billing/ActivationCodeModal';
 import { useAuth } from '@/lib/auth-context';
 import { resolveAuthGate } from '@/lib/auth-gate';
 import { useI18n } from '@/lib/i18n';
-import { CN_PRO_CHECKOUT_TIP, startProCheckout } from '@/lib/pro-checkout';
+import { formatUserFacingError } from '@/lib/error-utils';
+import { CN_PRO_CHECKOUT_TIP, useProCheckout } from '@/lib/pro-checkout';
 
 export default function HomeCheckoutButton() {
   const { t, locale } = useI18n();
-  const { ensureToken, isLoading, userInfo, authUnavailable } = useAuth();
+  const { isLoading, userInfo, authUnavailable } = useAuth();
+  const startProCheckout = useProCheckout();
   const [checkoutLoading, setCheckoutLoading] = useState(false);
   const [activationOpen, setActivationOpen] = useState(false);
   const authGate = resolveAuthGate({ isLoading, userInfo, authUnavailable });
@@ -22,9 +24,9 @@ export default function HomeCheckoutButton() {
 
     setCheckoutLoading(true);
     try {
-      await startProCheckout(ensureToken, locale);
-    } catch {
-      window.alert(t('usage_checkout_unavailable'));
+      await startProCheckout();
+    } catch (error) {
+      window.alert(formatUserFacingError(t, error, t('usage_checkout_unavailable')));
     } finally {
       setCheckoutLoading(false);
     }
@@ -62,13 +64,13 @@ export default function HomeCheckoutButton() {
           <ArrowRight size={14} />
         </button>
       )}
-      {locale === 'zh' && (
+      {authGate === 'ready' && (
         <button
           type="button"
           onClick={() => setActivationOpen(true)}
           className="mt-3 inline-flex w-full items-center justify-center rounded-md border border-white/10 bg-white/5 px-4 py-3 text-sm font-medium text-ink transition-colors hover:border-gold/30 hover:text-gold"
         >
-          输入激活码
+          {t('activation_code_title')}
         </button>
       )}
       {locale === 'zh' && (

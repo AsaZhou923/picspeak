@@ -88,6 +88,21 @@ class MonetizationBaselineTests(unittest.TestCase):
         self.assertEqual(result['activation_code_redemptions_not_assumed_paid'], 1)
         self.assertIsNone(result['settled_revenue_net_fees_tax_currency'])
 
+    def test_verified_stripe_history_never_counts_a_renewal_as_first_payment(self):
+        rows = data()
+        renewal = {'provider': 'stripe', 'account_id': 'acct_local', 'user_id': 2, 'test_mode': False,
+                   'event_name': 'invoice.paid', 'outcome': 'invoice_success', 'livemode': True,
+                   'occurred_at': '2026-10-06T00:00:00Z',
+                   'payment_fact': {'kind': 'subscription', 'resource_id': 'invoice2', 'paid': True,
+                                    'billing_reason': 'subscription_cycle', 'amount': 399, 'currency': 'usd',
+                                    'refunded_amount': 0}}
+        rows['payments'].extend([renewal, copy.deepcopy(renewal), {**renewal, 'livemode': False},
+                                 {**renewal, 'outcome': 'subscription_recorded', 'payment_fact': None}])
+        result = self.snapshot(rows)['payments']
+        self.assertEqual(result['deduplicated_successful_transactions']['live']['subscription'], 2)
+        self.assertEqual(result['transactions_by_provider']['live']['stripe']['subscription_renewals'], 1)
+        self.assertEqual(result['first_observed_paying_users']['live'], 0)
+
     def test_missing_data_fails_and_empty_denominator_is_unknown(self):
         with self.assertRaises(ValueError):
             self.snapshot({'users': []})
@@ -123,6 +138,8 @@ class MonetizationBaselineTests(unittest.TestCase):
             {'user_id': 4, 'provider': 'lemonsqueezy', 'status': 'active', 'test_mode': True, 'ends_at': None},
             {'user_id': 5, 'provider': 'lemonsqueezy', 'status': 'active', 'test_mode': None, 'ends_at': None},
             {'user_id': 6, 'provider': 'lemonsqueezy', 'status': 'cancelled', 'test_mode': False, 'ends_at': '2026-10-31T00:00:00Z'},
+            {'user_id': 7, 'provider': 'lemonsqueezy', 'status': 'active', 'test_mode': False,
+             'superseded_at': '2026-10-30T00:00:00Z', 'billing_owner': 'stripe'},
         ]
         result = build_monetization_baseline(rows, start=START, end=END, as_of=utc('2026-10-31T00:00:00Z'))
         entitlements = result['current_entitlements']
@@ -130,6 +147,25 @@ class MonetizationBaselineTests(unittest.TestCase):
         self.assertEqual(entitlements['distinct_active_live_users'], 2)
         self.assertEqual(entitlements['excluded_test_or_unknown_rows'], {'test': 1, 'unknown': 1})
         self.assertFalse(entitlements['historical_reconstruction'])
+
+    def test_only_verified_pending_renewal_counts_during_collection(self):
+        from app.core.config import settings
+
+        rows = data()
+        rows['subscriptions'] = [
+            dict(user_id=i, provider='stripe', status='active', purchase_kind='recurring',
+                 billing_owner='stripe', store_id='acct_pro', test_mode=False, cancelled=False,
+                 last_payment_status='success', renewal_pending=(i == 1),
+                 paid_through='2026-10-31T00:00:00Z', ends_at='2026-10-31T00:00:00Z')
+            for i in (1, 2)
+        ]
+        with patch.multiple(settings, stripe_account_id='acct_pro', stripe_test_mode=False,
+                            lemonsqueezy_webhook_test_mode=False, lemonsqueezy_checkout_test_mode=False,
+                            stripe_renewal_grace_hours=3):
+            for hour, count in ((1, 1), (3, 0)):
+                at = utc(f'2026-10-31T0{hour}:00:00Z')
+                result = build_monetization_baseline(rows, start=START, end=END, as_of=at)
+                self.assertEqual(result['current_entitlements']['distinct_active_live_users'], count)
 
     def test_configuration_only_includes_whitelisted_values(self):
         from app.core.config import Settings

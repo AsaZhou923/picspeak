@@ -142,7 +142,6 @@ export default function GenerationTaskPage() {
     GENERATION_DIMENSIONS.length - 1
   );
   const creditPackCheckout = useCreditPackCheckout({
-    ensureToken,
     locale,
     t,
   });

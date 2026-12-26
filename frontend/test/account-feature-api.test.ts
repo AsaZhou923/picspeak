@@ -17,6 +17,43 @@ const source = (await readFile(new URL('../src/lib/api.ts', import.meta.url), 'u
   .replaceAll("'./gallery-navigation'", JSON.stringify(galleryNavUrl));
 const api = await import(moduleUrl(source));
 
+test('Pro and credits request checkout directly in each language without collecting a billing region', async (t) => {
+  const requests: unknown[] = [];
+  const checkout = { status: 'created', checkout_url: 'https://checkout.stripe.com/c/pay/cs_test_fixture' };
+  t.mock.method(globalThis, 'fetch', async (input: string, options: RequestInit) => {
+    assert.equal(options.method, 'POST');
+    requests.push([new URL(input).pathname, JSON.parse(String(options.body))]);
+    return Response.json(checkout);
+  });
+  for (const locale of ['zh', 'en', 'ja']) {
+    const pro = await api.createBillingCheckout('owner-token', 'pro', locale);
+    const credits = await api.createImageCreditPackCheckout('owner-token', { currency: 'usd', locale });
+    assert.equal(pro.checkout_url, checkout.checkout_url);
+    assert.equal(credits.checkout_url, checkout.checkout_url);
+    assert.deepEqual(requests.splice(0), [
+      ['/api/v1/billing/checkout', { plan: 'pro', locale }],
+      ['/api/v1/billing/image-credit-pack/checkout', { pack: 'image_credits_300', currency: 'usd', locale }],
+    ]);
+  }
+});
+
+test('Chinese wallet checkouts reuse both purchase endpoints with the confirmed local quote', async (t) => {
+  const requests: unknown[] = [];
+  t.mock.method(globalThis, 'fetch', async (input: string, options: RequestInit) => {
+    requests.push([new URL(input).pathname, JSON.parse(String(options.body))]);
+    return Response.json({ status: 'created' });
+  });
+  for (const method of ['alipay', 'wechat_pay']) {
+    const wallet = { method, confirmed_country: 'CN', amount_fen: 2830 };
+    await api.createBillingCheckout('owner-token', 'pro', 'zh', wallet);
+    await api.createImageCreditPackCheckout('owner-token', { currency: 'usd', locale: 'zh', wallet });
+    assert.deepEqual(requests.splice(0), [
+      ['/api/v1/billing/checkout', { plan: 'pro', locale: 'zh', wallet }],
+      ['/api/v1/billing/image-credit-pack/checkout', { pack: 'image_credits_300', currency: 'cny', locale: 'zh', wallet }],
+    ]);
+  }
+});
+
 test('feedback requests bind the displayed score and personal record versions and support cancellation', async (t) => {
   const requests: Array<{ url: URL; options: RequestInit }> = [];
   t.mock.method(globalThis, 'fetch', async (input: string, options: RequestInit) => {

@@ -164,6 +164,7 @@ def build_operational_health_snapshot(
     pending_timeout_minutes: int = 20,
     running_timeout_minutes: int = 15,
     notification_health: dict[str, Any] | None = None,
+    billing_exceptions: dict[str, dict] | None = None,
     oldest_pending_seconds_override: dict[str, float | None] | None = None,
     worker_health: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
@@ -307,7 +308,7 @@ def build_operational_health_snapshot(
     )
     webhook_events = [event for event in period_payments if event.source == 'webhook']
     processed_webhooks = [
-        event for event in webhook_events if event.processed_at is not None or str(event.outcome or '').strip()
+        event for event in webhook_events if event.processed_at is not None
     ]
 
     visible_gallery = [sample for sample in gallery_audit_samples if sample.gallery_visible]
@@ -392,10 +393,14 @@ def build_operational_health_snapshot(
     if pending_ages and max(pending_ages) > pending_alert_threshold:
         warnings.append('pending_task_backlog_stale')
 
+    billing_alerts = {name for name, metric in (billing_exceptions or {}).items() if metric['count']}
+    warnings.extend(f'billing_{name}' for name in sorted(billing_alerts))
     status = 'healthy'
     if warnings:
         status = 'attention'
     if stale_running or any(row['by_status']['DEAD_LETTER'] for row in task_rows.values()) or notifications.get('failed_events_present'):
+        status = 'critical'
+    if billing_alerts & {'paid_unfulfilled', 'pending_paid_invoice_events'}:
         status = 'critical'
 
     return {
@@ -429,6 +434,7 @@ def build_operational_health_snapshot(
             'by_status': reservation_rows,
         },
         'payments': {
+            'exceptions': billing_exceptions,
             'checkout_started': checkout_started,
             'paid_success': paid_success,
             'checkout_to_paid_rate': round(paid_success / checkout_started, 4) if checkout_started else 0.0,
@@ -614,6 +620,18 @@ def render_operational_health_markdown(snapshot: dict[str, Any]) -> str:
         ]
     )
 
+    exceptions = payments.get('exceptions')
+    if exceptions is not None:
+        lines.extend([
+            '', '### 账单异常', '',
+            '当前配置环境。积压跨日期统计，订单年龄从创建起算，待确认超过 24 小时、处理中超过 15 分钟列为积压。',
+            '退款、争议与忽略的订单只计报告期内的事件，可重复涉及同一笔订单。缺失的 Stripe 指标表示未监测。',
+            '', '| 信号 | 数量 | 最早记录距今（秒） |', '| --- | ---: | ---: |',
+        ])
+        for name, metric in exceptions.items():
+            age = metric['oldest_seconds']
+            lines.append(f"| {name} | {metric['count']} | {age if age is not None else '—'} |")
+
     gallery = snapshot.get('gallery_audit', {})
     lines.extend(
         [
@@ -661,7 +679,7 @@ def load_operational_health_snapshot_from_db(
     gallery_sample_limit: int = 20,
     worker_health: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    from sqlalchemy import or_
+    from sqlalchemy import func, or_, select
 
     from app.db.models import (
         BillingWebhookEvent,
@@ -675,6 +693,7 @@ def load_operational_health_snapshot_from_db(
         TaskStatus,
         UsageLedger,
     )
+    from app.services.billing_monitoring import billing_exceptions, webhook_scope
     from app.services.notification_processor import notification_health_snapshot
     from app.services.worker_health import oldest_pending_task_ages_seconds
 
@@ -749,7 +768,7 @@ def load_operational_health_snapshot_from_db(
     )
     webhook_rows = (
         db.query(BillingWebhookEvent)
-        .filter(BillingWebhookEvent.created_at >= window_start, BillingWebhookEvent.created_at < window_end)
+        .filter(webhook_scope(), BillingWebhookEvent.created_at >= window_start, BillingWebhookEvent.created_at < window_end)
         .all()
     )
     gallery_rows = (
@@ -851,6 +870,11 @@ def load_operational_health_snapshot_from_db(
 
     oldest_pending = oldest_pending_task_ages_seconds(db, now=now)
 
+    # Receipts use server timestamps. Even a small skew between the collector
+    # and PostgreSQL can omit a newly committed receipt from the backlog.
+    if now is None and db.get_bind().dialect.name == 'postgresql':
+        now = db.scalar(select(func.statement_timestamp()))
+    now = _as_utc_datetime(now or datetime.now(timezone.utc))
     return build_operational_health_snapshot(
         tasks=tasks,
         costs=costs,
@@ -880,6 +904,7 @@ def load_operational_health_snapshot_from_db(
         end_date=end_date,
         now=now,
         notification_health=notification_health_snapshot(db),
+        billing_exceptions=billing_exceptions(db, now=now, start=window_start, end=window_end),
         oldest_pending_seconds_override={
             'review': oldest_pending['oldest_pending_review_seconds'],
             'generation': oldest_pending['oldest_pending_generation_seconds'],

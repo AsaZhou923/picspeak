@@ -5,6 +5,7 @@ import {
   BlogPostViewIncrementResponse,
   BlogPostViewsResponse,
   BillingCheckoutResponse,
+  WalletSelection,
   BillingPortalResponse,
   CreditPackCheckoutResponse,
   GalleryLikeResponse,
@@ -356,44 +357,52 @@ export async function getUsage(token: string, options: UsageOptions = {}): Promi
   return raceWithAbort(usagePromise, options.signal);
 }
 
-export async function createBillingCheckout(token: string, plan: 'pro', locale?: 'zh' | 'en' | 'ja'): Promise<BillingCheckoutResponse> {
-  return request<BillingCheckoutResponse>('/billing/checkout', {
+export async function createBillingCheckout(
+  token: string, plan: 'pro', locale?: 'zh' | 'en' | 'ja', wallet?: WalletSelection,
+): Promise<BillingCheckoutResponse> {
+  return requestAccountApi<BillingCheckoutResponse>('/billing/checkout', {
     method: 'POST',
-    body: JSON.stringify({ plan, locale }),
+    body: JSON.stringify({ plan, locale, wallet }),
     token,
-    unauthorizedRecovery: 'guest',
   });
 }
 
 export async function createImageCreditPackCheckout(
   token: string,
-  payload: { pack?: 'image_credits_300'; currency: 'usd'; locale?: 'zh' | 'en' | 'ja' }
+  payload: { pack?: 'image_credits_300'; currency: 'usd'; locale?: 'zh' | 'en' | 'ja'; wallet?: WalletSelection }
 ): Promise<CreditPackCheckoutResponse> {
-  return request<CreditPackCheckoutResponse>('/billing/image-credit-pack/checkout', {
+  return requestAccountApi<CreditPackCheckoutResponse>('/billing/image-credit-pack/checkout', {
     method: 'POST',
     body: JSON.stringify({
       pack: payload.pack ?? 'image_credits_300',
-      currency: payload.currency,
+      currency: payload.wallet ? 'cny' : payload.currency,
       locale: payload.locale,
+      wallet: payload.wallet,
     }),
     token,
-    unauthorizedRecovery: 'guest',
+  });
+}
+
+export async function getBillingPurchase(token: string, purchaseId: string, signal?: AbortSignal) {
+  return requestAccountApi<{
+    sku: 'recurring' | 'pro_pass' | 'image_credits_300';
+    status: 'pending' | 'fulfilled' | 'refunded' | 'failed';
+  }>(`/billing/purchases/${encodeURIComponent(purchaseId)}`, {
+    token, signal,
   });
 }
 
 export async function getBillingPortal(token: string): Promise<BillingPortalResponse> {
-  return request<BillingPortalResponse>('/billing/portal', {
+  return requestAccountApi<BillingPortalResponse>('/billing/portal', {
     token,
-    unauthorizedRecovery: 'guest',
   });
 }
 
 export async function redeemActivationCode(token: string, code: string): Promise<ActivationCodeRedeemResponse> {
-  const response = await request<ActivationCodeRedeemResponse>('/billing/activation-code/redeem', {
+  const response = await requestAccountApi<ActivationCodeRedeemResponse>('/billing/activation-code/redeem', {
     method: 'POST',
     body: JSON.stringify({ code }),
     token,
-    unauthorizedRecovery: 'guest',
   });
   clearUsageCache(token);
   return response;

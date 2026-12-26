@@ -71,7 +71,7 @@ function harness(search = '') {
     '@/lib/error-utils': { formatUserFacingError: () => 'error' },
     '@/lib/product-analytics': { trackProductEvent() {}, readProductAttributionSource: () => undefined },
     '@/lib/hooks/useCreditPackCheckout': { useCreditPackCheckout: () => ({ busy: false }) },
-    '@/lib/pro-checkout': {},
+    '@/lib/pro-checkout': { useProCheckout: () => async () => {} },
     '@/features/generations/generation-config': {
       getTemplateByKey: (key: string) => ({ key, intent: key }),
       estimateGenerationCredits: () => 2,

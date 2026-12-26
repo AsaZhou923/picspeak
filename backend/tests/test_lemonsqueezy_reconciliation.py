@@ -27,6 +27,36 @@ def event(name='subscription_payment_success', *, resource_id='inv_1', resource_
 
 
 class BillingReconciliationTests(unittest.TestCase):
+    def test_stripe_account_mode_and_resource_isolation_with_legacy_receipts(self):
+        def stripe(account, *, mode=False, paid=True, refund=0, verified=True):
+            return BillingWebhookEvent(
+                provider='stripe', account_id=account, processed_at=NOW if verified else None,
+                created_at=NOW, test_mode=mode, event_name='invoice.paid' if paid else 'refund.updated',
+                outcome='invoice_success' if paid else 'invoice_refunded',
+                payload_json={'livemode': not mode, 'payment_fact': {
+                    'resource_id': 'inv_1', 'kind': 'subscription', 'amount': 399,
+                    'currency': 'usd', 'paid': paid, 'refunded_amount': refund, 'billing_reason': 'subscription_cycle',
+                }},
+            )
+        legacy = stripe('acct_legacy')
+        legacy.payload_json = {'livemode': True}
+        rows = [
+            stripe('acct_a'), stripe('acct_a'), stripe('acct_b'),
+            stripe('acct_a', mode=True), stripe('acct_c', verified=False), legacy,
+            event(attributes={'status': 'paid', 'currency': 'USD', 'total': 199, 'billing_reason': 'initial'}),
+        ]
+        report = build_billing_reconciliation(rows, [])
+        self.assertEqual(report['currency_totals']['USD']['known_gross_cents'], 997)
+        self.assertEqual(report['subscription_initial_payments'], 1)
+        self.assertEqual(report['subscription_renewals'], 2)
+        self.assertEqual(report['by_provider']['stripe']['processed_callbacks_without_payment_evidence'], 1)
+        sandbox = build_billing_reconciliation(rows, [], test_mode=True)
+        self.assertEqual(sandbox['currency_totals']['USD']['known_gross_cents'], 399)
+        refund_only = build_billing_reconciliation([stripe('acct_a', paid=False, refund=399)], [])
+        self.assertEqual(refund_only['gross_unknown_transactions'], 1)
+        self.assertEqual(refund_only['unique_payment_transactions'], 0)
+        self.assertEqual(refund_only['currency_totals']['USD']['known_refunded_cents'], 399)
+
     def test_deduplicates_invoice_success_recovery_and_excludes_initial_checkout_order(self):
         attributes = {'status': 'paid', 'currency': 'USD', 'total': 399, 'tax': 30}
         report = build_billing_reconciliation([

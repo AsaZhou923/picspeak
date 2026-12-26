@@ -135,9 +135,6 @@ export default function Footer() {
               {getPhotoCritiqueTopicCopy(topic, locale).eyebrow}
             </Link>
           ))}
-          <Link href="/affiliate" className="hover:text-ink transition-colors">
-            {t('footer_affiliate')}
-          </Link>
           <Link href="/account/usage" className="hover:text-ink transition-colors">
             {t('footer_usage')}
           </Link>

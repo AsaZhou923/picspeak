@@ -926,6 +926,10 @@ def _process_subscription_event(db: Session, event: LemonSqueezyWebhookEvent, us
         return 'ignored_user_not_found', None
     attributes = _payload_attributes(event.data)
     existing = _lookup_subscription(db, provider_subscription_id=str(event.data.get('id') or ''))
+    # The original webhook receipt remains available for reconciliation. Once
+    # cut over, only Stripe can change this agreement's state or issue notices.
+    if existing is not None and existing.superseded_at is not None:
+        return 'archived_migrated_subscription', user
     variant_id = _attribute_text(attributes, 'variant_id') or (existing.variant_id if existing is not None else None)
     if not _variant_matches_pro_plan(variant_id):
         return 'ignored_non_pro_variant', user
@@ -995,6 +999,8 @@ def _process_subscription_payment(db: Session, event: LemonSqueezyWebhookEvent, 
         return 'ignored_user_not_found', None
     if subscription.user_id != resolved_user.id:
         return 'ignored_identity_mismatch', resolved_user
+    if subscription.superseded_at is not None:
+        return 'archived_migrated_invoice', resolved_user
     if not _variant_matches_pro_plan(subscription.variant_id):
         return 'ignored_non_pro_variant', resolved_user
 

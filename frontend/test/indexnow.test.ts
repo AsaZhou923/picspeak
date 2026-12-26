@@ -95,6 +95,7 @@ test('IndexNow script default URLs include changed public leaf pages without ali
 
   try {
     const defaultPaths = buildDefaultIndexNowPaths();
+    assert.ok(!defaultPaths.includes('/affiliate'));
     const defaultUrls = normalizeIndexNowUrls(DEFAULT_INDEXNOW_PATHS);
     const payload = buildScriptIndexNowPayload(['/en', '/ja/blog'], VALID_KEY);
 

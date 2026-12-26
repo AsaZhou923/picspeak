@@ -43,7 +43,11 @@ export function navigateExternalCheckoutWindow(
     return true;
   }
 
-  return Boolean(window.open(url, '_blank', 'noopener,noreferrer'));
+  // An async quote lookup can outlast the browser's click permission. Do
+  // not open a second popup or navigate away if the user closed the first.
+  if (checkoutWindow || !url.startsWith('https://')) return false;
+  window.location.assign(url);
+  return true;
 }
 
 export function closeExternalCheckoutWindow(checkoutWindow: ExternalCheckoutWindow): void {

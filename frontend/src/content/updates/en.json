@@ -16,6 +16,25 @@
     ]
   },
   {
+    "id": "2026-12-21-checkout-and-payment-status",
+    "date": "2026-12-21",
+    "showPopup": false,
+    "title": "Clearer checkout and payment status",
+    "summary": "Go straight to checkout when buying Pro or image credits. Review your payment options and final total there. Payment messages and Pro code redemption are available in English, Chinese and Japanese.",
+    "docPath": "docs/changelog/CHANGELOG.md#2026-12-21-checkout-and-payment-status",
+    "sections": [
+      {
+        "title": "Payments and activation codes",
+        "items": [
+          "If a payment is still pending, check your plan or credit balance before placing another order.",
+          "When checkout confirms your payment in a new tab, the original usage page refreshes your plan and credit balance for the same account.",
+          "Existing plans and credits still work when new purchases are paused. The former affiliate page now offers support instead of new applications.",
+          "Your account shows when a subscription renews or a one-time Pro pass expires. Before redeeming a code, sign in to the account you want to upgrade."
+        ]
+      }
+    ]
+  },
+  {
     "id": "2026-12-10-prebuilt-language-pages",
     "date": "2026-12-10",
     "showPopup": false,

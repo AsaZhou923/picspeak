@@ -95,6 +95,7 @@ for (const name of ['AppProviders', 'MarketingAuthProviders']) {
       '@clerk/nextjs': clerkUrl,
       '@/lib/i18n': i18nUrl,
       '@/lib/clerk-localization': localizationUrl,
+      '@/components/billing/CheckoutProvider': moduleUrl(`export { PassThrough as CheckoutProvider } from ${JSON.stringify(passThroughUrl)};`),
       '@/lib/auth-context': moduleUrl(`export { PassThrough as AuthProvider } from ${JSON.stringify(passThroughUrl)};`),
       '@/lib/theme-context': moduleUrl(`export { PassThrough as ThemeProvider } from ${JSON.stringify(passThroughUrl)};`),
       '@/features/notifications/NotificationProvider': moduleUrl(`export { PassThrough as NotificationProvider } from ${JSON.stringify(passThroughUrl)};`),

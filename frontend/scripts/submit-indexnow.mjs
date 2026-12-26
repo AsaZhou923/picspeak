@@ -23,7 +23,6 @@ export const BASE_INDEXNOW_PATHS = [
   '/editorial-policy',
   '/privacy',
   '/terms',
-  '/affiliate',
   '/sitemap.xml',
   '/sitemap-images.xml',
 ];

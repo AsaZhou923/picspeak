@@ -223,10 +223,38 @@ class BillingPortalRouteTests(unittest.TestCase):
         self.assertEqual(result['subscription']['provider'], 'activation_code')
         self.assertEqual(result['billing_subscription']['status'], 'past_due')
         self.assertEqual(result['billing_subscription']['last_payment_status'], 'failed')
+        self.assertIsNone(result['billing_subscription']['renewal_pending_until'])
         self.assertEqual(set(result['billing_subscription']), {
             'provider', 'status', 'cancelled', 'renews_at', 'ends_at',
-            'current_period_ends_at', 'last_payment_status',
+            'current_period_ends_at', 'last_payment_status', 'renewal_pending_until',
         })
+
+    def test_usage_distinguishes_pending_renewal_from_paid_period(self) -> None:
+        user = self.user()
+        paid = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(minutes=5)
+        subscription = self.subscription(user, provider='stripe', ends_at=paid, portal_url=None)
+        with self.Session() as db:
+            row = db.get(BillingSubscription, subscription.id)
+            row.store_id = 'acct_local'
+            row.billing_owner = 'stripe'
+            row.purchase_kind = 'recurring'
+            row.paid_through = paid
+            row.renews_at = paid + timedelta(days=31)
+            row.last_payment_status = 'success'
+            row.raw_payload = {'renewal_pending': True}
+            db.commit()
+        with patch.multiple(billing.settings, stripe_test_mode=False, stripe_account_id='acct_local',
+                            lemonsqueezy_checkout_test_mode=False,
+                            stripe_renewal_grace_hours=3):
+            result = self.get('/me/usage', user).json()
+            self.assertEqual(result['plan'], 'pro')
+            self.assertEqual(datetime.fromisoformat(result['subscription']['current_period_ends_at']), paid)
+            expiry = result['billing_subscription']['renewal_pending_until']
+            self.assertEqual(datetime.fromisoformat(expiry), paid + timedelta(hours=3))
+            with patch.object(billing.settings, 'stripe_renewal_grace_hours', 0):
+                result = self.get('/me/usage', user).json()
+                self.assertEqual(result['plan'], 'free')
+                self.assertIsNone(result['billing_subscription']['renewal_pending_until'])
 
     def test_current_subscription_takes_priority_over_newer_expired_history(self) -> None:
         user = self.user()

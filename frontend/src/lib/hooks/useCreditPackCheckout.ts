@@ -2,11 +2,10 @@
 
 import { useCallback, useState } from 'react';
 import { createImageCreditPackCheckout } from '@/lib/api';
-import { rememberCheckoutReturnPath } from '@/lib/checkout-return';
+import { usePrepareCheckout } from '@/components/billing/CheckoutProvider';
 import {
   closeExternalCheckoutWindow,
   navigateExternalCheckoutWindow,
-  openExternalCheckoutWindow,
 } from '@/lib/external-checkout-window';
 import { formatUserFacingError } from '@/lib/error-utils';
 import type { Locale, Translator } from '@/lib/i18n';
@@ -23,7 +22,6 @@ type StartCreditPackCheckoutOptions = {
 };
 
 type UseCreditPackCheckoutOptions = {
-  ensureToken: () => Promise<string>;
   locale: Locale;
   t: Translator;
   disabled?: boolean;
@@ -35,12 +33,12 @@ function currentPagePath(): string {
 }
 
 export function useCreditPackCheckout({
-  ensureToken,
   locale,
   t,
   disabled = false,
   onMessage,
 }: UseCreditPackCheckoutOptions) {
+  const prepareCheckout = usePrepareCheckout();
   const [loadingCurrency, setLoadingCurrency] = useState<CreditPackCurrency | null>(null);
   const [message, setMessage] = useState('');
 
@@ -61,14 +59,16 @@ export function useCreditPackCheckout({
     }: StartCreditPackCheckoutOptions) => {
       if (disabled || loadingCurrency) return false;
 
-      rememberCheckoutReturnPath();
-      const checkoutWindow = openExternalCheckoutWindow(t('usage_checkout_loading'));
+      let checkoutWindow: Window | null = null;
       setLoadingCurrency(currency);
       publishMessage('');
 
       try {
-        const token = await ensureToken();
-        const response = await createImageCreditPackCheckout(token, { currency, locale });
+        const ready = await prepareCheckout('image_credits_300');
+        if (!ready) return false;
+        checkoutWindow = ready.checkoutWindow;
+        const { token, wallet } = ready;
+        const response = await createImageCreditPackCheckout(token, { currency, locale, wallet });
 
         if (!response.checkout_url) {
           closeExternalCheckoutWindow(checkoutWindow);
@@ -76,7 +76,7 @@ export function useCreditPackCheckout({
           return false;
         }
 
-        void trackProductEvent('credit_pack_checkout_started', {
+        if (response.status === 'created') void trackProductEvent('credit_pack_checkout_started', {
           token,
           pagePath: pagePath ?? currentPagePath(),
           locale,
@@ -102,7 +102,7 @@ export function useCreditPackCheckout({
         setLoadingCurrency(null);
       }
     },
-    [disabled, ensureToken, loadingCurrency, locale, publishMessage, t],
+    [disabled, loadingCurrency, locale, prepareCheckout, publishMessage, t],
   );
 
   return {

@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.api.deps import CurrentActor, get_current_actor, get_db
 from app.api.routers import generations
 from app.db.models import (
-    GeneratedImage, GenerationCreditReservation, IdempotencyKey, ImageGenerationTask,
+    BillingPurchase, GeneratedImage, GenerationCreditReservation, IdempotencyKey, ImageGenerationTask,
     Photo, Review, ReviewTask, UsageLedger, User, UserPlan, UserStatus,
 )
 from app.schemas import GenerationCreateRequest
@@ -37,7 +37,7 @@ class GenerationCreateIdempotencyTests(unittest.TestCase):
         self.addCleanup(self.engine.dispose)
         metadata = sa.MetaData()
         for model in (
-            User, Photo, ReviewTask, Review, UsageLedger, ImageGenerationTask,
+            User, Photo, ReviewTask, Review, BillingPurchase, UsageLedger, ImageGenerationTask,
             GenerationCreditReservation, IdempotencyKey, GeneratedImage,
         ):
             table = model.__table__.to_metadata(metadata)

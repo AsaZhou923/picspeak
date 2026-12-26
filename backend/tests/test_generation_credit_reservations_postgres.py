@@ -16,7 +16,9 @@ BACKEND_ROOT = Path(__file__).resolve().parents[1]
 if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
+from app.core.config import settings  # noqa: E402
 from app.db.models import (  # noqa: E402
+    BillingPurchase,
     GenerationCreditReservation,
     ImageGenerationTask,
     ProductAnalyticsEvent,
@@ -545,6 +547,49 @@ class PersistentGenerationCreditPostgresTests(unittest.TestCase):
 
     def balance(self, now):
         return generation_credit_balance_snapshot(self.db, self.user, now=now)
+
+    def test_stripe_credit_grants_and_refunds_follow_purchase_owner_account_and_mode(self):
+        self.grant(30)
+        other = self.new_user()
+
+        def stripe_entry(owner, account, test_mode, refund=0, fulfilled=True):
+            purchase = BillingPurchase(
+                user_id=owner.id, provider='stripe', account_id=account, test_mode=test_mode,
+                sku='image_credits_300', price_id='price_test', fulfilled_at=self.may if fulfilled else None,
+            )
+            self.db.add(purchase)
+            self.db.flush()
+            grant = self.grant()
+            grant.billing_purchase_id = purchase.id
+            grant.billing_action = 'grant'
+            grant.metadata_json = {**grant.metadata_json, 'grant_type': 'stripe_credit_pack'}
+            if refund:
+                self.db.add(UsageLedger(
+                    user_id=self.user.id, usage_type='image_generation_credit', amount=refund,
+                    unit='credits', bill_date=self.may.date(), billing_purchase_id=purchase.id,
+                    billing_action='refund', metadata_json={
+                        'grant_type': 'stripe_credit_pack_refund',
+                        'credit_allocation': {'version': 1, 'monthly': 0, 'purchased': refund},
+                    },
+                ))
+
+        stripe_entry(self.user, 'acct_A', True, refund=200)
+        stripe_entry(self.user, 'acct_A', False, refund=100)
+        stripe_entry(self.user, 'acct_B', True)
+        stripe_entry(other, 'acct_A', True)
+        stripe_entry(self.user, 'acct_A', True, fulfilled=False)
+        orphan = self.grant()
+        orphan.metadata_json = {**orphan.metadata_json, 'grant_type': 'stripe_credit_pack'}
+        self.db.flush()
+        for account, test_mode, env, expected in [
+            ('acct_A', True, 'dev', 130), ('acct_A', False, 'production', 230),
+            ('acct_B', True, 'dev', 330), ('acct_A', True, 'production', 30), ('', True, 'dev', 30),
+        ]:
+            with self.subTest(account=account, test=test_mode, env=env), patch.multiple(
+                settings, stripe_account_id=account, stripe_test_mode=test_mode, app_env=env,
+                lemonsqueezy_webhook_test_mode=test_mode, lemonsqueezy_checkout_test_mode=test_mode,
+            ):
+                self.assertEqual(self.balance(self.june)['purchased_remaining'], expected)
 
     def test_month_end_purchase_hold_success_and_duplicate_consumption(self):
         self.grant()

@@ -49,6 +49,32 @@ test('image credit copy separates monthly and purchased balances and explains qu
   assert.doesNotMatch(zhTranslations.usage_credit_pack_body, /300 张 AI 生图额度/);
 });
 
+test('billing errors and payment status use localized, provider-neutral copy', () => {
+  const codes = {
+    BILLING_CHECKOUT_UNAVAILABLE: 'usage_checkout_unavailable',
+    BILLING_PURCHASES_PAUSED: 'err_billing_paused',
+    BILLING_OFFER_UNAVAILABLE: 'err_billing_offer',
+    BILLING_MAPPING_REQUIRED: 'err_billing_mapping',
+    BILLING_PAYMENT_PENDING: 'err_billing_pending',
+    BILLING_MANAGE_SUBSCRIPTION: 'err_billing_manage',
+    BILLING_PORTAL_UNAVAILABLE: 'usage_manage_unavailable',
+    ACTIVATION_CODE_REQUIRED: 'err_activation_invalid',
+    ACTIVATION_CODE_INVALID: 'err_activation_invalid',
+    ACTIVATION_CODE_NOT_FOUND: 'err_activation_invalid',
+    ACTIVATION_CODE_DISABLED: 'err_activation_invalid',
+    ACTIVATION_CODE_EXPIRED: 'err_activation_expired',
+    ACTIVATION_CODE_ALREADY_REDEEMED: 'err_activation_used',
+  } as const;
+  for (const dictionary of [enTranslations, zhTranslations, jaTranslations]) {
+    for (const [code, key] of Object.entries(codes)) {
+      assert.equal(localizedErrorMessage((key) => dictionary[key], code), dictionary[key]);
+    }
+    assert.doesNotMatch([dictionary.usage_credit_pack_body, dictionary.usage_credit_pack_payment_hint].join(' '), /WeChat|Alipay|微信|支付宝/i);
+    assert.doesNotMatch([dictionary.payment_success_label, dictionary.payment_success_pending_body,
+      dictionary.payment_success_error].join(' '), /payment (?:is complete|success)|支付成功|支付已经完成|支払い完了|支払いは完了/i);
+  }
+});
+
 test('translation dictionaries are explicit and do not inherit English with object spread', async () => {
   const [zhSource, jaSource] = await Promise.all([
     readFile(new URL('../src/lib/i18n-zh.ts', import.meta.url), 'utf8'),
@@ -76,6 +102,8 @@ test('localized dictionaries preserve placeholders and only retain allowlisted s
       'review_exif_iso',
     ]),
     ja: new Set([
+      'checkout_alipay',
+      'checkout_wechat',
       'filter_date_placeholder',
       'generation_examples_category_ui',
       'generation_summary_separator',
@@ -84,7 +112,6 @@ test('localized dictionaries preserve placeholders and only retain allowlisted s
       'plan_pro_name',
       'pro_offer_highlight',
       'review_exif_iso',
-      'usage_credit_pack_payment_hint',
     ]),
   } as const;
 
