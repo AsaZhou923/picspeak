@@ -386,7 +386,7 @@ export async function createImageCreditPackCheckout(
 export async function getBillingPurchase(token: string, purchaseId: string, signal?: AbortSignal) {
   return requestAccountApi<{
     sku: 'recurring' | 'pro_pass' | 'image_credits_300';
-    status: 'pending' | 'fulfilled' | 'refunded' | 'failed';
+    status: 'pending' | 'fulfilled' | 'refunded' | 'review' | 'failed';
   }>(`/billing/purchases/${encodeURIComponent(purchaseId)}`, {
     token, signal,
   });

@@ -22,14 +22,14 @@ from app.services.billing_access import stripe_mode_allowed, sync_user_billing_p
 from app.services.generation_credit_reservations import PURCHASED_BALANCE_VERSION, generation_credit_balance_snapshot
 from app.services.notification_events import record_credit_confirmed, record_subscription_changed
 from app.services.product_analytics import record_product_event
-from app.services.stripe_billing import StripeBillingError, checkout_matches, stripe_request
+from app.services.stripe_billing import StripeBillingError, can_expire_purchase, checkout_matches, stripe_request
 from app.services.stripe_recurring import INVOICE_LIFECYCLE, process_recurring_event, process_recurring_refund
 
 
 logger = logging.getLogger(__name__)
 _ONE_TIME = {'pro_pass', 'image_credits_300'}
 _CHECKOUT = {'checkout.session.completed', 'checkout.session.async_payment_succeeded',
-             'checkout.session.async_payment_failed'}
+             'checkout.session.async_payment_failed', 'checkout.session.expired'}
 _RECURRING = {'customer.subscription.created', 'customer.subscription.updated', 'customer.subscription.deleted',
               'invoice.paid', 'invoice.payment_failed', 'invoice.payment_action_required'} | INVOICE_LIFECYCLE
 _REFUNDS = {'refund.created', 'refund.updated', 'refund.failed', 'charge.refunded', 'charge.refund.updated'}
@@ -180,11 +180,22 @@ def _checkout(db: Session, receipt: BillingWebhookEvent) -> str:
     _require(re.fullmatch(r'cs_[a-zA-Z0-9_]+', sid))
     session = stripe_request('GET', f'/checkout/sessions/{sid}', params={'expand[]': 'line_items'})
     _require(session['id'] == sid and session['livemode'] is (not receipt.test_mode))
+    expired_event = receipt.event_name == 'checkout.session.expired'
+    if expired_event and not (session.get('metadata') or {}).get('purchase_id'):
+        return 'ignored_checkout_expiry'
     purchase, user = _lock_purchase(db, receipt, session)
-    _require(checkout_matches(purchase, session))
+    _require(purchase.sku in _ONE_TIME | {'recurring'} and checkout_matches(purchase, session))
     wallet = purchase.checkout_method != 'managed'
-    _require(purchase.provider_session_id == sid and purchase.sku in _ONE_TIME | {'recurring'}
-             and session['client_reference_id'] == purchase.public_id)
+    # A verified event can arrive after losing the session-create response.
+    # Both the metadata and the client reference must bind to this same order.
+    if purchase.provider_session_id is None and purchase.status == 'pending':
+        purchase.provider_session_id = sid
+    _require(purchase.provider_session_id == sid)
+    if expired_event:
+        if can_expire_purchase(purchase) and session['status'] == 'expired' and session['payment_status'] == 'unpaid':
+            purchase.status = 'expired'
+            return 'checkout_expired'
+        return 'ignored_checkout_expiry'
     items = session['line_items']
     _require(not items['has_more'] and len(items['data']) == 1)
     line = items['data'][0]
@@ -204,6 +215,8 @@ def _checkout(db: Session, receipt: BillingWebhookEvent) -> str:
         return 'subscription_linked'
     _require(session['mode'] == 'payment' and line['amount_total'] == session['amount_total']
              and (session['currency'] != price['currency'] or session['amount_subtotal'] == price['unit_amount']))
+    if purchase.status == 'refund_review':
+        return 'refund_reversed_manual_review'
     if purchase.refunded_at or purchase.fulfilled_at:
         return 'already_settled'
     if session['payment_status'] != 'paid':
@@ -212,7 +225,8 @@ def _checkout(db: Session, receipt: BillingWebhookEvent) -> str:
         elif purchase.status == 'pending':
             purchase.status = 'processing'
         return 'payment_pending' if purchase.status != 'failed' else 'payment_failed'
-    _require(session['status'] == 'complete' and user.plan != UserPlan.guest and user.status == UserStatus.active)
+    _require(session['status'] == 'complete' and user.plan != UserPlan.guest
+             and user.status in (UserStatus.active, UserStatus.deleted))
     intent = _intent(session['payment_intent'], receipt)
     _require(all(intent['metadata'].get(k) == session['metadata'][k]
                  for k in ('user_public_id', 'purchase_id', 'sku')) and intent['customer'] == session['customer']
@@ -223,6 +237,9 @@ def _checkout(db: Session, receipt: BillingWebhookEvent) -> str:
     _payment_fact(receipt, purchase, session)
     if refunded:
         return 'already_refunded'
+    if user.status == UserStatus.deleted:
+        purchase.status = 'payment_review'
+        return 'deleted_user_payment_review'
     now = datetime.now(timezone.utc)
     purchase.fulfilled_at = now
     purchase.status = 'paid'
@@ -269,7 +286,7 @@ def _bind_payment(purchase: BillingPurchase, intent: dict) -> None:
 def _payment_fact(receipt: BillingWebhookEvent, purchase: BillingPurchase, session: dict | None = None) -> None:
     # Only capture after verifying the customer's payment intent. An observed
     # refund balance is cumulative, never an incremental sale or refund.
-    if session is None and not purchase.refunded_amount:
+    if session is None and not purchase.refunded_amount and purchase.status != 'refund_review':
         return
     wallet = purchase.checkout_method != 'managed'
     country = (((session or {}).get('customer_details') or {}).get('address') or {}).get('country')
@@ -279,6 +296,7 @@ def _payment_fact(receipt: BillingWebhookEvent, purchase: BillingPurchase, sessi
         'kind': 'image_credit_pack' if purchase.sku == 'image_credits_300' else 'pro_pass',
         'resource_id': purchase.payment_intent_id, 'currency': purchase.currency,
         'checkout_method': purchase.checkout_method,
+        'refund_review': purchase.status == 'refund_review',
         'wallet_country_review': bool(wallet and session and country != 'CN'),
         'amount': purchase.amount_total,
         'tax': None if wallet else ((session or {}).get('total_details') or {}).get('amount_tax'),
@@ -304,6 +322,8 @@ def _refund(db: Session, receipt: BillingWebhookEvent) -> str:
     _payment_fact(receipt, purchase)
     if refunded:
         return 'refunded'
+    if purchase.status == 'refund_review':
+        return 'refund_reversed_manual_review'
     return 'partial_refund_review' if purchase.refunded_amount else 'refund_not_settled'
 
 
@@ -314,7 +334,10 @@ def _sync_refunds(
     # failed or pending refund never contributes to the cumulative total.
     params = {'payment_intent': purchase.payment_intent_id, 'limit': 100}
     seen = set()
-    total = pending = 0
+    total = pending = reversed_amount = failed_amount = 0
+    previous = {r.provider_refund_id for r in db.query(BillingRefund).filter_by(
+        purchase_id=purchase.id, status='succeeded',
+    )}
     while True:
         page = stripe_request('GET', '/refunds', params=params)
         for row in page['data']:
@@ -327,9 +350,14 @@ def _sync_refunds(
                 refund = BillingRefund(purchase_id=purchase.id, provider_refund_id=rid, amount=row['amount'])
                 db.add(refund)
             _require(refund.amount == row['amount'])
+            if rid in previous and row['status'] != 'succeeded':
+                _require(row['status'] == 'failed')
+                reversed_amount += refund.amount
             refund.status = row['status']
             if refund.status == 'succeeded':
                 total += row['amount']
+            elif refund.status == 'failed':
+                failed_amount += refund.amount
             elif refund.status == 'pending' and purchase.checkout_method in ('alipay', 'wechat_pay'):
                 pending += row['amount']
         if not page['has_more']:
@@ -339,15 +367,24 @@ def _sync_refunds(
     # A wallet charge can report a refund before Stripe confirms settlement.
     # Acknowledge only amounts explained by the retrieved list. Pending
     # amounts never revoke access or post a reversal to the ledger.
-    _require(0 <= charge_total <= total + pending <= purchase.amount_total)
-    _require(purchase.refunded_amount <= total)
+    _require(previous <= seen and total + pending <= purchase.amount_total)
+    _require(purchase.refunded_amount <= total + reversed_amount)
+    _require(0 <= charge_total <= purchase.amount_total)
+    if charge_total > total + pending:
+        _require(reversed_amount or purchase.status == 'refund_review')
+        _require(charge_total <= total + pending + failed_amount)
     purchase.refunded_amount = total
     if total < purchase.amount_total:
+        if reversed_amount:
+            # A bank can return a previously successful refund. Preserve the
+            # original reversal marker so a replacement refund cannot revoke
+            # credits twice. Reinstating a spent pack or expired pass needs review.
+            purchase.status = 'refund_review'
         return False
+    purchase.status = 'refunded'
     if purchase.refunded_at is not None:
         return True
     purchase.refunded_at = datetime.now(timezone.utc)
-    purchase.status = 'refunded'
     if not purchase.fulfilled_at:
         return True
     if purchase.sku == 'image_credits_300':

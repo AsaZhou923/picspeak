@@ -1,5 +1,22 @@
 [
   {
+    "id": "2026-12-26-checkout-recovery",
+    "date": "2026-12-26",
+    "showPopup": false,
+    "title": "Resume checkout after an interruption",
+    "summary": "You can start again after a checkout expires. Switching between monthly Pro and a 30-day pass closes the previous unpaid checkout first.",
+    "docPath": "docs/changelog/CHANGELOG.md#2026-12-26-checkout-recovery",
+    "sections": [
+      {
+        "title": "After checkout",
+        "items": [
+          "The payment result page lets you return to the page where you started your purchase, even when checkout opens in a new tab.",
+          "If a refund is reversed, the order page shows that it needs review. Please do not pay again."
+        ]
+      }
+    ]
+  },
+  {
     "id": "2026-12-25-expired-photo-critiques-stay-open",
     "date": "2026-12-25",
     "showPopup": false,

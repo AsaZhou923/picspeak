@@ -15,7 +15,9 @@ from app.db.models import (
     User, UserPlan, UserStatus,
 )
 from app.schemas import WalletSelection
-from app.services.billing_access import active_subscription_for_user, stripe_mode_allowed
+from app.services.billing_access import (
+    _coerce_utc, active_subscription_for_user, recurring_subscription_filter, stripe_mode_allowed,
+)
 
 
 class StripeBillingError(Exception):
@@ -232,17 +234,30 @@ def _checkout_data(user: User, purchase: BillingPurchase) -> dict:
 
 
 def checkout_matches(purchase: BillingPurchase, session: dict) -> bool:
+    sid = session.get('id')
+    if (not isinstance(sid, str) or not sid.startswith('cs_') or purchase.provider_session_id not in (None, sid)
+            or not purchase.customer_id or session.get('customer') != purchase.customer_id
+            or session.get('client_reference_id') != purchase.public_id
+            or session.get('livemode') is not (not purchase.test_mode)
+            or session.get('mode') != ('subscription' if purchase.sku == 'recurring' else 'payment')):
+        return False
     managed = (session.get('managed_payments') or {}).get('enabled')
     if purchase.checkout_method == 'managed':
         return managed is True
     return (
         purchase.checkout_method in ('alipay', 'wechat_pay') and purchase.sku in _WALLET_SKUS
         and (managed is False or managed is None)
-        and session.get('mode') == 'payment'
         and session.get('payment_method_types') == [purchase.checkout_method]
         and (session.get('metadata') or {}).get('checkout_method') == purchase.checkout_method
         and session.get('currency') == purchase.currency == 'cny'
         and session.get('amount_total') == purchase.amount_total and (purchase.amount_total or 0) > 0
+    )
+
+
+def can_expire_purchase(purchase: BillingPurchase) -> bool:
+    return purchase.status == 'pending' and not (
+        purchase.fulfilled_at or purchase.refunded_at or purchase.payment_intent_id
+        or purchase.subscription_id or purchase.invoice_id
     )
 
 
@@ -264,7 +279,7 @@ def _lock_owner(db: Session, user: User, sku: str) -> None:
     existing = db.query(BillingSubscription.id).filter(
         BillingSubscription.user_id == user.id, BillingSubscription.test_mode == settings.stripe_test_mode,
         BillingSubscription.provider.in_(('lemonsqueezy', 'stripe')),
-        BillingSubscription.provider_subscription_id.is_not(None),
+        *recurring_subscription_filter(),
         BillingSubscription.superseded_at.is_(None),
         BillingSubscription.status.notin_(('cancelled', 'canceled', 'expired', 'incomplete_expired')),
     ).first()
@@ -282,12 +297,83 @@ def _open_attempt(db: Session, user: User, sku: str) -> BillingPurchase | None:
     return attempts[0] if attempts else None
 
 
+def _recover_session(purchase: BillingPurchase) -> str | None:
+    """A timed-out create may have succeeded. Never rotate the key on age alone."""
+    if not purchase.customer_id:
+        raise _busy()
+    params = {'customer': purchase.customer_id, 'limit': 100}
+    matches = []
+    cursors = set()
+    # Search only this customer's sessions. A failed/incomplete listing is
+    # not evidence of absence, so an unavailable provider keeps the lock.
+    while True:
+        page = stripe_request('GET', '/checkout/sessions', params=params)
+        if not isinstance(page.get('data'), list) or type(page.get('has_more')) is not bool:
+            raise StripeBillingError('Incomplete Checkout Session listing')
+        for session in page['data']:
+            if not isinstance(session, dict) or not str(session.get('id') or '').startswith('cs_'):
+                raise StripeBillingError('Invalid Checkout Session listing')
+            if (session.get('client_reference_id') == purchase.public_id
+                    or (session.get('metadata') or {}).get('purchase_id') == purchase.public_id):
+                matches.append(session['id'])
+        if not page['has_more']:
+            break
+        after = page['data'][-1]['id'] if page['data'] else None
+        if not after or after in cursors:
+            raise _busy()
+        cursors.add(after)
+        params['starting_after'] = after
+    if len(matches) > 1:
+        raise _busy()
+    return matches[0] if matches else None
+
+
+def _resume_attempt(
+    db: Session, user: User, sku: str, *, method: str | None,
+) -> tuple[BillingPurchase | None, dict | None]:
+    """Reconcile under the user lock. A rollback must never cancel an open Stripe checkout."""
+    purchase = _open_attempt(db, user, sku)
+    if not purchase:
+        return None, None
+    if not can_expire_purchase(purchase):
+        raise _busy()
+    if method is None:
+        _check_account()
+    if not purchase.provider_session_id:
+        age = datetime.now(timezone.utc) - _coerce_utc(purchase.created_at)
+        if age < timedelta(hours=23):
+            return purchase, None
+        purchase.provider_session_id = _recover_session(purchase)
+        if not purchase.provider_session_id:
+            if age < timedelta(hours=24):
+                raise _busy()
+            purchase.status = 'expired'
+            return None, None
+    sid = purchase.provider_session_id
+    live = stripe_request('GET', f'/checkout/sessions/{sid}')
+    if not checkout_matches(purchase, live):
+        raise StripeBillingError('Mismatched Checkout Session')
+    if live.get('payment_status') != 'unpaid':
+        raise _busy()
+    if live.get('status') == 'open' and method is not None:
+        if (purchase.sku, purchase.checkout_method) == (sku, method):
+            return purchase, live
+        # Switching between a monthly subscription and a pass is just as
+        # exclusive as changing wallets. Expire the old URL before replacing it.
+        live = stripe_request('POST', f'/checkout/sessions/{sid}/expire')
+    if live.get('status') != 'expired' or live.get('payment_status') != 'unpaid' or not checkout_matches(purchase, live):
+        raise _busy()
+    purchase.status = 'expired'
+    return None, None
+
+
 def guard_legacy_checkout(db: Session, user: User, sku: str) -> None:
     """Turning off new Stripe checkout must not orphan an open payment attempt."""
     if not settings.stripe_account_id:
         return
     _lock_owner(db, user, sku)
-    if _open_attempt(db, user, sku):
+    attempt, _ = _resume_attempt(db, user, sku, method=None)
+    if attempt:
         raise _busy()
 
 
@@ -306,29 +392,8 @@ def create_stripe_checkout(
     _check_account()
     product_id = _check_price(sku, price_id, currency, amount)
     _lock_owner(db, user, sku)
-    live = None
-    purchase = _open_attempt(db, user, sku)
-    if purchase and purchase.provider_session_id:
-        live = stripe_request('GET', f'/checkout/sessions/{purchase.provider_session_id}')
-        if (
-            live.get('id') != purchase.provider_session_id or live.get('customer') != purchase.customer_id
-            or live.get('client_reference_id') != purchase.public_id
-            or live.get('livemode') is not (not purchase.test_mode)
-        ):
-            raise StripeBillingError('Mismatched Checkout Session')
-        if (purchase.checkout_method != method and purchase.sku == sku and purchase.status == 'pending'
-                and live.get('status') == 'open' and live.get('payment_status') == 'unpaid'
-                and checkout_matches(purchase, live)):
-            # A cancelled tab leaves an open session. Require Stripe to expire
-            # it before issuing another payable URL for a different method.
-            live = stripe_request('POST', f'/checkout/sessions/{purchase.provider_session_id}/expire')
-            if live.get('id') != purchase.provider_session_id or live.get('status') != 'expired':
-                raise _busy()
-        if live.get('status') == 'expired' and purchase.status == 'pending':
-            purchase.status = 'expired'
-            purchase = None
-        elif live.get('status') != 'open':
-            raise _busy()
+    purchase, live = _resume_attempt(db, user, sku, method=method)
+    new_attempt = purchase is None
     if not purchase:
         purchase = BillingPurchase(**_scope(user), sku=sku, price_id=price_id, product_id=product_id, customer_id=_customer(db, user),
                                    checkout_method=method, currency=currency, amount_total=amount)
@@ -347,22 +412,20 @@ def create_stripe_checkout(
     if not db.query(BillingCustomerLink.id).filter_by(**_scope(user), customer_id=purchase.customer_id).first():
         raise StripeBillingError('Checkout owner mismatch')
     if not purchase.provider_session_id:
-        created = purchase.created_at
-        if not created.tzinfo:
-            created = created.replace(tzinfo=timezone.utc)
-        if datetime.now(timezone.utc) - created >= timedelta(hours=23):
-            raise _busy()  # Provider idempotency keys expire. Reconcile an ambiguous result manually.
-        live = stripe_request('POST', '/checkout/sessions', data=_checkout_data(user, purchase),
-                              idempotency_key=f'picspeak:checkout:{purchase.public_id}')
+        try:
+            live = stripe_request('POST', '/checkout/sessions', data=_checkout_data(user, purchase),
+                                  idempotency_key=f'picspeak:checkout:{purchase.public_id}')
+        except StripeBillingError as exc:
+            # A rejection of a retry cannot disprove a previous lost response.
+            # Only release a fresh attempt on a definitive validation failure.
+            if new_attempt and exc.category in {'provider_http_400', 'provider_http_402',
+                                                'provider_http_404', 'provider_http_422'}:
+                purchase.status = 'failed'
+                db.commit()
+            raise
     elif live is None or live.get('id') != purchase.provider_session_id:
         live = stripe_request('GET', f'/checkout/sessions/{purchase.provider_session_id}')
-    if (
-        live.get('status') != 'open' or not str(live.get('id', '')).startswith('cs_')
-        or live.get('livemode') is not (not purchase.test_mode)
-        or live.get('customer') != purchase.customer_id or live.get('client_reference_id') != purchase.public_id
-        or not checkout_matches(purchase, live)
-        or live.get('mode') != ('subscription' if sku == 'recurring' else 'payment')
-    ):
+    if live.get('status') != 'open' or not checkout_matches(purchase, live):
         raise StripeBillingError('Checkout Session not available')
     url = _url(live, 'checkout.stripe.com')
     purchase.provider_session_id = live['id']

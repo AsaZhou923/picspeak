@@ -32,7 +32,7 @@ test('a verified checkout only invalidates usage for other tabs of its owner', {
 test('an existing Pro plan never confirms an unverified or pending checkout', () => {
   assert.equal(returnState(null, 'pro'), 'legacy');
   assert.equal(returnState(null, 'free'), 'pending');
-  for (const status of ['pending', 'failed', 'refunded'] as const) {
+  for (const status of ['pending', 'failed', 'refunded', 'review'] as const) {
     assert.equal(returnState({ sku: 'pro_pass', status }, 'pro'), status);
   }
 });
@@ -47,5 +47,6 @@ test('confirmed purchases distinguish credits from active and expired Pro', () =
   for (const copy of Object.values(returnCopy)) {
     assert.match(copy.credits, /300/);
     assert.notEqual(copy.pending, copy.pro);
+    assert.ok(copy.review && copy.review !== String(copy.refunded));
   }
 });

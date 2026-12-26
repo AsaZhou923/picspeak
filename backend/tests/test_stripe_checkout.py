@@ -58,7 +58,7 @@ def provider(monkeypatch):
     calls = []
     sessions = {}
 
-    def request(method, path, *, data=None, idempotency_key=None):
+    def request(method, path, *, data=None, idempotency_key=None, params=None):
         calls.append((method, path, data, idempotency_key))
         if path == '/account':
             return {'id': 'acct_A'}
@@ -74,6 +74,9 @@ def provider(monkeypatch):
             return dict(id=path.split('/')[-1], active=True, product=product, livemode=False,
                         type='recurring' if recurring else 'one_time', currency='usd', unit_amount=399,
                         recurring={'interval': 'month', 'interval_count': 1, 'usage_type': 'licensed'} if recurring else None)
+        if path == '/checkout/sessions' and method == 'GET':
+            assert params['customer'] == 'cus_owner'
+            return {'data': list(sessions.values()), 'has_more': False}
         if path == '/checkout/sessions':
             sid = f'cs_test_{len(sessions)}'
             sessions[sid] = dict(id=sid, livemode=False, mode=data['mode'], status='open', customer=data['customer'],
@@ -439,3 +442,141 @@ def test_changing_method_expires_only_an_open_unpaid_attempt(shop, provider, wal
         billing.create_billing_checkout(BillingCheckoutRequest(plan='pro', locale='zh'), db, actor)
     assert exc.value.status_code == 409
     assert [path for _, path, _, _ in calls if path.endswith('/expire')] == ['/checkout/sessions/cs_test_0/expire']
+
+
+@pytest.mark.parametrize('sku', ['recurring', 'pro_pass', 'image_credits_300'])
+def test_rollback_rechecks_an_expired_stripe_session_before_allowing_ls(shop, provider, sku):
+    db, user = shop
+    result = stripe.create_stripe_checkout(db, user, sku)
+    db.commit()
+    provider[1][result.checkout_id]['status'] = 'expired'
+    with patch.object(settings, 'stripe_checkout_enabled', False):
+        stripe.guard_legacy_checkout(db, user, 'recurring' if sku == 'pro_pass' else sku)
+    assert db.query(BillingPurchase).one().status == 'expired'
+
+
+@pytest.mark.parametrize('wrong', [{'customer': 'other'}, {'livemode': True}, {'client_reference_id': 'other'},
+                                    {'payment_status': 'paid'}, {'managed_payments': None}])
+def test_rollback_never_releases_mismatched_or_paid_session(shop, provider, wrong):
+    db, user = shop
+    result = stripe.create_stripe_checkout(db, user, 'recurring')
+    db.commit()
+    provider[1][result.checkout_id].update(status='expired', **wrong)
+    with pytest.raises((HTTPException, stripe.StripeBillingError)):
+        stripe.guard_legacy_checkout(db, user, 'pro_pass')
+    assert db.query(BillingPurchase).one().status == 'pending'
+
+
+@pytest.mark.parametrize('source,target', [('recurring', 'pro_pass'), ('pro_pass', 'recurring')])
+def test_switch_pro_terms_expires_only_open_unpaid_session(shop, provider, source, target):
+    db, user = shop
+    old = stripe.create_stripe_checkout(db, user, source)
+    db.commit()
+    remote = provider[1][old.checkout_id]
+    remote['payment_status'] = 'paid'
+    with pytest.raises(HTTPException):
+        stripe.create_stripe_checkout(db, user, target)
+    assert remote['status'] == 'open'
+    remote['payment_status'] = 'unpaid'
+    new = stripe.create_stripe_checkout(db, user, target)
+    assert old.checkout_id != new.checkout_id and remote['status'] == 'expired'
+    assert db.query(BillingPurchase).filter_by(status='pending').one().sku == target
+
+
+@pytest.mark.parametrize('category,expected', [
+    ('provider_http_400', 'failed'), ('provider_http_422', 'failed'), ('provider_http_409', 'pending'),
+    ('provider_http_429', 'pending'), ('provider_timeout', 'pending'), ('provider_http_500', 'pending'),
+])
+def test_rejected_session_releases_order_but_ambiguous_errors_keep_key(shop, provider, category, expected):
+    db, user = shop
+    original = stripe.stripe_request
+
+    def fail(method, path, **kwargs):
+        if path == '/checkout/sessions':
+            raise stripe.StripeBillingError(category=category)
+        return original(method, path, **kwargs)
+
+    with patch.object(stripe, 'stripe_request', fail), pytest.raises(stripe.StripeBillingError):
+        stripe.create_stripe_checkout(db, user, 'pro_pass')
+    db.rollback()
+    old = db.query(BillingPurchase).one()
+    assert old.status == expected
+    stripe.create_stripe_checkout(db, user, 'pro_pass')
+    assert (old.provider_session_id is None) == (expected == 'failed')
+
+
+@pytest.mark.parametrize('legacy,remote', [(True, False), (False, False), (False, True)])
+def test_sessionless_stale_order_reconciles_before_replacement(shop, provider, legacy, remote):
+    db, user = shop
+    old = stripe.create_stripe_checkout(db, user, 'recurring')
+    order = db.query(BillingPurchase).one()
+    order.provider_session_id = None
+    order.created_at = datetime.now(timezone.utc) - timedelta(days=60)
+    db.commit()
+    if remote:
+        provider[1][old.checkout_id]['status'] = 'complete'
+        with pytest.raises(HTTPException):
+            stripe.create_stripe_checkout(db, user, 'recurring')
+        assert order.status == 'pending'
+        provider[1][old.checkout_id]['status'] = 'expired'
+    else:
+        provider[1].clear()
+    if legacy:
+        stripe.guard_legacy_checkout(db, user, 'pro_pass')
+    else:
+        stripe.create_stripe_checkout(db, user, 'pro_pass')
+    assert order.status == 'expired'
+
+
+@pytest.mark.parametrize('sub_id', ['', '   ', ' \t\n'])
+def test_blank_historical_subscription_id_does_not_block_checkout(shop, provider, sub_id):
+    db, user = shop
+    db.add(BillingSubscription(user_id=user.id, provider='lemonsqueezy', status='active', test_mode=True,
+                               provider_subscription_id=sub_id, ends_at=datetime.now(timezone.utc) - timedelta(days=1)))
+    db.commit()
+    assert stripe.create_stripe_checkout(db, user, 'pro_pass').checkout_url
+
+
+def test_recovery_checks_later_pages_and_fails_closed_when_listing_is_incomplete(shop, provider):
+    db, user = shop
+    old = stripe.create_stripe_checkout(db, user, 'pro_pass')
+    row = db.query(BillingPurchase).one()
+    row.provider_session_id = None
+    row.created_at = datetime.now(timezone.utc) - timedelta(hours=25)
+    db.commit()
+    original = stripe.stripe_request
+
+    def pages(method, path, **kw):
+        if path == '/checkout/sessions' and method == 'GET':
+            if 'starting_after' not in kw['params']:
+                return {'data': [{'id': 'cs_other'}], 'has_more': True}
+            assert kw['params']['starting_after'] == 'cs_other'
+        return original(method, path, **kw)
+
+    with patch.object(stripe, 'stripe_request', pages):
+        assert stripe.create_stripe_checkout(db, user, 'pro_pass') == old
+    assert len(provider[1]) == 1
+    db.rollback()
+
+    def broken(method, path, **kw):
+        if path == '/checkout/sessions' and method == 'GET':
+            return {'data': []}
+        return original(method, path, **kw)
+
+    with patch.object(stripe, 'stripe_request', broken), pytest.raises(stripe.StripeBillingError):
+        stripe.guard_legacy_checkout(db, user, 'recurring')
+    assert row.status == 'pending'
+
+
+def test_expiry_releases_legacy_checkout_with_no_second_stripe_session(shop, provider, monkeypatch):
+    db, user = shop
+    session = stripe.create_stripe_checkout(db, user, 'recurring')
+    db.commit()
+    provider[1][session.checkout_id]['status'] = 'expired'
+    monkeypatch.setattr(settings, 'stripe_checkout_enabled', False)
+    with patch.object(billing, 'create_checkout_for_user', return_value=stripe.StripeCheckout(
+        'ls_example', 'https://picspeak.lemonsqueezy.com/buy/example',
+    )) as legacy:
+        result = billing.create_billing_checkout(BillingCheckoutRequest(plan='pro'), db, CurrentActor(user))
+    assert result.status == 'created' and legacy.call_count == 1 and len(provider[1]) == 1
+    assert db.query(BillingPurchase).one().status == 'expired'

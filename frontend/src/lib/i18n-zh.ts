@@ -84,8 +84,8 @@ export const zhTranslations = {
   pro_offer_label: '',
   pro_offer_highlight: 'Pro',
   updates_label: '更新记录',
-  updates_hint_home: "原图过期后，点评仍可正常查看",
-  updates_hint_latest: "原图过期后，点评仍可正常查看",
+  updates_hint_home: "结账中断后可以重新购买",
+  updates_hint_latest: "结账中断后可以重新购买",
   contact_label: '联系',
   contact_headline: '联系我',
 

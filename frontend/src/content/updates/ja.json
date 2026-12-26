@@ -1,5 +1,22 @@
 [
   {
+    "id": "2026-12-26-checkout-recovery",
+    "date": "2026-12-26",
+    "showPopup": false,
+    "title": "途中で中断した購入をやり直せます",
+    "summary": "決済ページの有効期限が切れた場合は、もう一度購入できます。Pro の月額プランと 30 日間パスを切り替えると、先に未払いの決済ページが無効になります。",
+    "docPath": "docs/changelog/CHANGELOG.md#2026-12-26-checkout-recovery",
+    "sections": [
+      {
+        "title": "お支払い後の確認",
+        "items": [
+          "別のタブで決済した場合も、結果画面から購入を始めたページに戻れます。",
+          "返金が取り消された場合は、確認が必要なことを注文画面に表示します。再度お支払いにならないようご注意ください。"
+        ]
+      }
+    ]
+  },
+  {
     "id": "2026-12-25-expired-photo-critiques-stay-open",
     "date": "2026-12-25",
     "showPopup": false,

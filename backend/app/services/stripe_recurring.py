@@ -135,7 +135,7 @@ def _resolve_purchase(
 
 def _apply_invoice(
     row: BillingSubscription, purchase: BillingPurchase | None, subscription: dict,
-    item: dict, invoice: dict, event: dict, refund_status: str | None,
+    item: dict, invoice: dict, event: dict, refund_status: str | None, *, grant_access: bool,
 ) -> str:
     if (
         _invoice_subscription(invoice) != subscription['id']
@@ -146,7 +146,7 @@ def _apply_invoice(
     paid = invoice.get('status') == 'paid'
     if event['type'] == 'invoice.paid' and not paid:
         raise StripeBillingError('Stripe payment not yet confirmed')
-    if paid:
+    if paid and grant_access:
         # Extend only to the invoiced interval, never by adding another month.
         if not row.paid_through or _coerce_utc(row.paid_through) < end:
             row.paid_through = end
@@ -195,7 +195,8 @@ def _sync(db: Session, event: dict, resource: dict, *, invoice_id='', refund_sta
             return 'ignored_untracked_invoice'
         raise StripeBillingError('No verified Stripe customer mapping')
     user = db.query(User).filter_by(id=link.user_id).with_for_update().populate_existing().one()
-    if user.plan == UserPlan.guest or user.status != UserStatus.active:
+    deleted = user.status == UserStatus.deleted
+    if user.plan == UserPlan.guest or user.status not in (UserStatus.active, UserStatus.deleted):
         raise StripeBillingError('Inactive or guest billing user')
     subscription = _get('subscriptions', subscription_id)
     items = subscription.get('items') or {}
@@ -232,7 +233,7 @@ def _sync(db: Session, event: dict, resource: dict, *, invoice_id='', refund_sta
     row.trial_ends_at = _time(subscription.get('trial_end'))
     period_end = _time(item.get('current_period_end'))
     status = subscription['status']
-    if row.billing_owner == 'lemonsqueezy' and status == 'active' and not row.paid_through:
+    if not deleted and row.billing_owner == 'lemonsqueezy' and status == 'active' and not row.paid_through:
         # The original payment was taken by LS. Until verified cutover this
         # shadow record cannot grant access or route to the Stripe portal.
         row.paid_through = period_end
@@ -240,7 +241,7 @@ def _sync(db: Session, event: dict, resource: dict, *, invoice_id='', refund_sta
     invoice = None
     if invoice_id and not lifecycle:
         invoice = resource if refund_status else _get('invoices', invoice_id)
-        result = _apply_invoice(row, purchase, subscription, item, invoice, event, refund_status)
+        result = _apply_invoice(row, purchase, subscription, item, invoice, event, refund_status, grant_access=not deleted)
         if receipt is not None and (event['type'] == 'invoice.paid' or refund_status):
             reason = invoice.get('billing_reason')
             paid = (event['type'] == 'invoice.paid' and invoice.get('amount_paid', 0) > 0
@@ -282,6 +283,17 @@ def _sync(db: Session, event: dict, resource: dict, *, invoice_id='', refund_sta
         paid_invoice_id = invoice_id if invoice['amount_paid'] > 0 else None
     row.raw_payload = {'id': subscription_id, 'status': status, 'latest_invoice': _id(subscription.get('latest_invoice')),
                        'paid_invoice_id': paid_invoice_id}
+    if deleted:
+        # Keep verified financial history and the actual provider status, but
+        # never deliver benefits, extend grace or notify a deleted account.
+        row.raw_payload['owner_deleted'] = True
+        row.status = status
+        if purchase and not purchase.fulfilled_at and purchase.status in ('pending', 'processing'):
+            purchase.status = 'payment_review'
+        db.flush()
+        if event['type'] == 'invoice.paid' and invoice and invoice.get('amount_paid', 0) > 0:
+            return 'deleted_user_payment_review'
+        return 'deleted_user_subscription_recorded'
     if _pending_renewal(row, subscription, item):
         row.raw_payload['renewal_pending'] = True
     if migration:

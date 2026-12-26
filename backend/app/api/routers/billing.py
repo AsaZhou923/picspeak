@@ -5,7 +5,7 @@ from datetime import datetime
 from urllib.parse import urlsplit, urlunsplit
 
 from fastapi import APIRouter, Depends, Request, status
-from sqlalchemy import and_, func, or_
+from sqlalchemy import and_, or_
 from sqlalchemy.orm import Query, Session
 
 from app.api.deps import CurrentActor, get_current_actor, get_db, get_registered_actor
@@ -25,6 +25,7 @@ from app.schemas import (
 from app.services.billing_access import (
     active_subscription_for_user as resolve_active_subscription_for_user,
     current_period_ends_at as resolve_current_period_ends_at,
+    recurring_subscription_filter,
     redeem_activation_code_for_user,
     stripe_mode_allowed,
     stripe_renewal_pending_until,
@@ -182,10 +183,7 @@ def _billing_history_query(db: Session, user: User) -> Query[BillingSubscription
 def _portal_subscription_query(db: Session, user: User) -> Query[BillingSubscription]:
     # One-time Pro purchases share this table/provider but have only an order
     # ID. They must not replace checkout or shadow a real subscription's portal.
-    return _billing_history_query(db, user).filter(
-        func.trim(BillingSubscription.provider_subscription_id, ' \t\r\n') != '',
-        or_(BillingSubscription.purchase_kind.is_(None), BillingSubscription.purchase_kind == 'recurring'),
-    )
+    return _billing_history_query(db, user).filter(*recurring_subscription_filter())
 
 
 def _best_subscription_for_portal(subscriptions: list[BillingSubscription]) -> BillingSubscription | None:

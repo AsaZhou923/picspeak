@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.core.config import settings
-from app.db.models import BillingPurchase, BillingRefund, BillingSubscription, BillingWebhookEvent, User
+from app.db.models import BillingPurchase, BillingRefund, BillingSubscription, BillingWebhookEvent, User, UserStatus
 from app.services import stripe_webhooks
 from app.services.billing_monitoring import billing_exceptions
 from app.services.operational_health import (
@@ -199,3 +199,33 @@ def test_replay_fails_closed_on_wrong_scope_or_corrupt_binding(db, monkeypatch, 
     with pytest.raises((NoResultFound, ValueError)):
         replay.replay(db, account_id='acct_fixture', test_mode=False, event_id='evt_1', execute=True)
     handler.assert_not_called()
+
+
+def test_deleted_owner_renewals_are_visible_without_waiting_for_another_invoice(db):
+    db.add(User(id=1, public_id='deleted', email='deleted@example.test', username='deleted', status=UserStatus.deleted))
+    sub = BillingSubscription(id=1, provider='stripe', test_mode=False, store_id='acct_fixture', user_id=1,
+                              provider_subscription_id='sub_open', status='active', updated_at=OLDER)
+    db.add(sub)
+    db.flush()
+    assert summary(db)['deleted_user_renewals']['count'] == 1
+    sub.cancelled = True
+    db.flush()
+    assert summary(db)['deleted_user_renewals']['count'] == 0
+
+
+def test_migrated_ls_payments_and_reversed_refunds_surface_in_the_report_window(db):
+    for i, name in enumerate(('subscription_payment_success', 'subscription_payment_recovered',
+                              'subscription_payment_failed', 'subscription_payment_refunded',
+                              'subscription_payment_success', 'subscription_payment_success',
+                              'refund.updated', 'invoice.paid')):
+        item = receipt(i, name)
+        item.provider = 'lemonsqueezy' if i < 6 else 'stripe'
+        item.outcome = ('archived_migrated_invoice' if i < 6 else
+                        'refund_reversed_manual_review' if i == 6 else 'deleted_user_payment_review')
+        item.test_mode = i == 4
+        item.created_at = item.processed_at = OLDER if i == 5 else NOW - timedelta(minutes=2)
+        db.add(item)
+    db.flush()
+    alerts = summary(db)
+    assert alerts['migrated_ls_payments'] == {'count': 2, 'oldest_seconds': 120}
+    assert alerts['reversed_refund_events']['count'] == alerts['deleted_user_payments']['count'] == 1

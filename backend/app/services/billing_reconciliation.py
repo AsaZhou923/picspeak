@@ -173,6 +173,7 @@ def _stripe_report(events: list, subscriptions: list, test_mode: bool) -> dict:
     from app.services.billing_access import subscription_grants_pro_access
 
     groups = defaultdict(list)
+    latest_refunds = {}
     unmatched = 0
     for event in events:
         if event.test_mode is not test_mode or not event.processed_at:
@@ -182,13 +183,22 @@ def _stripe_report(events: list, subscriptions: list, test_mode: bool) -> dict:
             if event.outcome in ('fulfilled', 'invoice_success', 'refunded', 'partial_refund_review', 'invoice_refunded'):
                 unmatched += 1
             continue
-        groups[event.account_id, fact['resource_id']].append(fact)
+        key = event.account_id, fact['resource_id']
+        groups[key].append(fact)
+        # Refunds can fail after success. Each one-time refund snapshot is
+        # fetched under the owner lock; delivery time is not settlement order.
+        processed = event.processed_at
+        version = (processed if processed.tzinfo else processed.replace(tzinfo=timezone.utc), getattr(event, 'id', 0) or 0)
+        if key not in latest_refunds or version > latest_refunds[key][0]:
+            latest_refunds[key] = (version, fact['refunded_amount'])
 
     totals = {}
     wallet_totals = {}
     paid = duplicates = refunded = partial = renewals = initial = missing = 0
     refunded_subs = set()
-    for (account, _), facts in groups.items():
+    for (account, resource), facts in groups.items():
+        refund = (latest_refunds[account, resource][1] if any(f.get('refund_review') for f in facts)
+                  else max(f['refunded_amount'] for f in facts))
         payments = [f for f in facts if f.get('paid') is True]
         row = (payments or facts)[0]
         currency = str(row.get('currency') or '').strip().upper()
@@ -201,7 +211,7 @@ def _stripe_report(events: list, subscriptions: list, test_mode: bool) -> dict:
             if payments:
                 wallet['paid_orders'] += 1
                 wallet['gross_fen'] += row['amount']
-            wallet['refunded_fen'] += max(f['refunded_amount'] for f in facts)
+            wallet['refunded_fen'] += refund
         if payments:
             paid += 1
             duplicates += len(payments) - 1
@@ -216,7 +226,6 @@ def _stripe_report(events: list, subscriptions: list, test_mode: bool) -> dict:
                 bucket['known_tax_cents'] += tax
             else:
                 bucket['tax_unknown_transactions'] += 1
-        refund = max(f['refunded_amount'] for f in facts)
         if refund:
             if not payments:
                 # A refund can arrive before checkout, or refer to an earlier
