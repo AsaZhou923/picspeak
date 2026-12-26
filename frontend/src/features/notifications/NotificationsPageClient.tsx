@@ -262,14 +262,14 @@ function NotificationsSession() {
           </button>
         </div>
 
-        {error && <div className="mb-5 rounded-control border border-rust/25 bg-rust/10 px-4 py-3 text-sm text-rust">{error}</div>}
+        {error && <div role="alert" className="mb-5 rounded-control border border-rust/25 bg-rust/10 px-4 py-3 text-sm text-rust">{error}</div>}
 
         {loading ? (
           <div className="ui-panel flex items-center gap-2 px-5 py-5 text-sm text-ink-muted">
             <RefreshCw size={15} className="animate-spin" />
             {copy('notifications_loading')}
           </div>
-        ) : items.length === 0 ? (
+        ) : items.length === 0 ? !error && (
           <div className="ui-feature-panel px-6 py-12 text-center">
             <Inbox className="mx-auto mb-4 text-ink-muted" size={24} />
             <h2 className="font-display text-3xl text-ink">{unreadOnly || category !== 'all' ? copy('notifications_empty_filter') : copy('notifications_empty')}</h2>

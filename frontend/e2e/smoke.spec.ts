@@ -12,6 +12,7 @@ interface E2EFixture {
   };
   gallery_review_id: string;
   gallery_score: number;
+  expired_original_review_id: string;
   expected_fake_review_score: number;
 }
 
@@ -51,6 +52,11 @@ async function waitForLoadedImage(page: Page, selector: string) {
     .toBe(true);
 }
 
+// A streamed SSR copy of the page can briefly sit in a hidden container outside
+// <main>. Raw CSS locators match it too, so scope form controls to the live content.
+const FILE_INPUT = '#main-content input[type="file"]';
+const GENERATION_PROMPT = '#main-content #generation-prompt';
+
 test.describe('PicSpeak main flows smoke suite', () => {
   test('guest uploads a photo, sees the waiting page, and lands on the scored critique result', async ({
     page,
@@ -62,7 +68,7 @@ test.describe('PicSpeak main flows smoke suite', () => {
     await page.goto('/workspace');
     await expect(page.getByRole('heading', { name: /Upload a Photo/i })).toBeVisible();
 
-    await page.locator('input[type="file"]').setInputFiles(SAMPLE_PHOTO_PATH);
+    await page.locator(FILE_INPUT).setInputFiles(SAMPLE_PHOTO_PATH);
 
     const submitButton = page.getByRole('button', { name: /Start Flash Critique/i });
     await expect(submitButton).toBeVisible();
@@ -85,7 +91,7 @@ test.describe('PicSpeak main flows smoke suite', () => {
     await setEnglishLocaleCookie(page, baseURL!);
 
     await page.goto('/workspace');
-    await page.locator('input[type="file"]').setInputFiles(SAMPLE_PHOTO_PATH);
+    await page.locator(FILE_INPUT).setInputFiles(SAMPLE_PHOTO_PATH);
     const submitButton = page.getByRole('button', { name: /Start Flash Critique/i });
     await expect(submitButton).toBeVisible();
     await submitButton.click();
@@ -98,7 +104,7 @@ test.describe('PicSpeak main flows smoke suite', () => {
     await expect(page.getByText(/Create a Free account or sign in/i).first()).toBeVisible();
 
     // Re-uploading and attempting another critique triggers the quota modal dialog.
-    await page.locator('input[type="file"]').setInputFiles(SAMPLE_PHOTO_PATH);
+    await page.locator(FILE_INPUT).setInputFiles(SAMPLE_PHOTO_PATH);
     await expect(submitButton).toBeVisible();
     await submitButton.click();
 
@@ -120,7 +126,7 @@ test.describe('PicSpeak main flows smoke suite', () => {
     }, JSON.stringify(fixture.registered_user));
 
     await page.goto('/generate');
-    const promptInput = page.locator('#generation-prompt');
+    const promptInput = page.locator(GENERATION_PROMPT);
     await expect(promptInput).toBeVisible();
     await promptInput.fill(
       'Minimalist early-morning street composition with warm side light and clear foreground depth'
@@ -137,6 +143,25 @@ test.describe('PicSpeak main flows smoke suite', () => {
     await expect(page.getByRole('heading', { name: /Generation Result/i })).toBeVisible();
     await expect(page.getByText(/Minimalist early-morning street composition/i)).toBeVisible();
     await waitForLoadedImage(page, 'img[alt*="Minimalist early-morning street composition"]');
+  });
+
+  test('owner keeps reading a critique whose original photo has expired', async ({ page, baseURL }) => {
+    const fixture = loadFixture();
+    await setEnglishLocaleCookie(page, baseURL!);
+    await page.addInitScript((serializedAuth: string) => {
+      window.sessionStorage.setItem('ps_token', serializedAuth);
+    }, JSON.stringify(fixture.registered_user));
+
+    const feedbackResponse = page.waitForResponse((response) =>
+      response.url().includes(`/reviews/${fixture.expired_original_review_id}/score-feedback`)
+      && response.request().method() === 'GET'
+    );
+    await page.goto(`/reviews/${fixture.expired_original_review_id}`);
+    expect((await feedbackResponse).status()).toBe(200);
+
+    await expect(page.getByText('Feedback is unavailable for this critique.')).toBeVisible();
+    await expect(page.getByText(/layered mountain ridgelines/i)).toBeVisible();
+    await expect(page.getByText(/original file for this photo was removed/i)).toBeVisible();
   });
 
   test('gallery list loads and opens a seeded public critique page', async ({ page, baseURL }) => {

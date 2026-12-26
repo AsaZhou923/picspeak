@@ -14,6 +14,7 @@ from app.services.guard import cleanup_expired_idempotency_keys, cleanup_expired
 from app.services.guest_cleanup import cleanup_stale_guest_users
 from app.services.image_generation_task_processor import claim_next_pending_image_generation_task, expire_image_generation_tasks, process_image_generation_task
 from app.services.notification_processor import cleanup_expired_notifications, process_pending_notifications
+from app.services.product_analytics import cleanup_expired_web_vitals
 from app.services.review_task_processor import claim_next_pending_review_task, expire_review_tasks, process_review_task
 from app.services.worker_health import maybe_warn_stale_pending_tasks, oldest_pending_task_ages_seconds, task_owner_public_id
 
@@ -425,7 +426,7 @@ class ReviewWorker:
             self._maintenance_lock.release()
 
     def _run_request_log_cleanup_if_due(self) -> None:
-        if int(settings.api_request_log_retention_days or 0) <= 0:
+        if settings.api_request_log_retention_days <= 0 and settings.web_vital_retention_days <= 0:
             return
 
         now = time.monotonic()
@@ -445,14 +446,17 @@ class ReviewWorker:
             db = SessionLocal()
             try:
                 deleted_count = cleanup_expired_request_logs(db)
+                vitals_deleted = cleanup_expired_web_vitals(db)
             finally:
                 db.close()
 
             if deleted_count:
                 logger.info('Deleted %s expired API request log(s)', deleted_count)
+            if vitals_deleted:
+                logger.info('Deleted %s expired web vital sample(s)', vitals_deleted)
         except Exception as exc:
             self.record_error(exc)
-            logger.exception('Failed to clean up expired API request logs')
+            logger.exception('Failed to clean up expired API request logs or web vitals')
         finally:
             self._maintenance_lock.release()
 

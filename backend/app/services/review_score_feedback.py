@@ -113,7 +113,8 @@ def _lock_user(db: Session, actor: CurrentActor) -> User:
     return user
 
 
-def _eligible_review(db: Session, actor: CurrentActor, review_id: str, expected_revision: str) -> tuple[Review, dict, str]:
+def _eligible_review(db: Session, actor: CurrentActor, review_id: str, expected_revision: str) -> tuple[Review, dict, str, bool]:
+    """Return the review, its score payload, the actor's role and whether the original expired."""
     row = (
         db.query(Review, Photo, User)
         .join(Photo, Photo.id == Review.photo_id)
@@ -139,7 +140,10 @@ def _eligible_review(db: Session, actor: CurrentActor, review_id: str, expected_
         raise api_error(404, 'SCORE_FEEDBACK_NOT_ALLOWED', 'Gallery publication is required')
     if (not is_owner and not gallery) or (is_owner and not review_is_public(review) and cutoff and created_at < cutoff):
         raise api_error(404, 'REVIEW_NOT_FOUND', 'Review not found')
-    if photo is None or photo.status != PhotoStatus.READY:
+    # Only owners get here without a READY photo. Their critique stays readable after
+    # the original is purged, so this must not look like a missing review.
+    original_expired = photo.status in (PhotoStatus.PURGING, PhotoStatus.PURGED)
+    if photo.status != PhotoStatus.READY and not original_expired:
         raise api_error(404, 'REVIEW_NOT_FOUND', 'Review not found')
     payload = score_snapshot_payload(review)
     task = db.query(ReviewTask).filter(ReviewTask.id == review.task_id).first() if review.task_id else None
@@ -149,7 +153,7 @@ def _eligible_review(db: Session, actor: CurrentActor, review_id: str, expected_
         raise api_error(422, 'SCORE_FEEDBACK_UNSUPPORTED_REVIEW', 'Feedback requires an ordinary single-photo score')
     if snapshot_revision(payload) != expected_revision:
         raise api_error(409, 'SCORE_FEEDBACK_SCORE_CHANGED', 'Score changed; reload the review')
-    return review, payload, 'author' if is_owner else 'community'
+    return review, payload, 'author' if is_owner else 'community', original_expired
 
 
 def _current_feedback(db: Session, snapshot_id: int, user_id: int) -> ReviewScoreFeedback | None:
@@ -173,7 +177,7 @@ def serialize_feedback(feedback: ReviewScoreFeedback) -> ScoreFeedbackResponse:
 
 def get_review_feedback(db: Session, actor: CurrentActor, review_id: str, expected_revision: str) -> dict:
     try:
-        review, _payload, role = _eligible_review(db, actor, review_id, expected_revision)
+        review, _payload, role, original_expired = _eligible_review(db, actor, review_id, expected_revision)
     except ApiHTTPException as exc:
         if exc.detail['code'] == 'SCORE_FEEDBACK_NOT_ALLOWED':
             return {'eligible': False, 'role': None, 'reason': 'SCORE_FEEDBACK_NOT_ALLOWED', 'my_feedback': None}
@@ -185,7 +189,8 @@ def get_review_feedback(db: Session, actor: CurrentActor, review_id: str, expect
     return {
         'review_id': review.public_id,
         'score_revision': expected_revision,
-        'eligible': True,
+        'eligible': not original_expired,
+        'reason': 'PHOTO_ORIGINAL_EXPIRED' if original_expired else None,
         'role': role,
         'my_feedback': serialize_feedback(feedback) if feedback else None,
     }
@@ -220,7 +225,9 @@ def _reserve_new_review(db: Session, user: User, review: Review, now: datetime) 
 
 def put_review_feedback(db: Session, actor: CurrentActor, review_id: str, request: ScoreFeedbackPutRequest) -> ScoreFeedbackResponse:
     user = _lock_user(db, actor)
-    review, payload, role = _eligible_review(db, actor, review_id, request.expected_score_revision)
+    review, payload, role, original_expired = _eligible_review(db, actor, review_id, request.expected_score_revision)
+    if original_expired:
+        raise api_error(410, 'PHOTO_ORIGINAL_EXPIRED', 'The stored original was removed under the retention policy')
     snapshot = db.query(ReviewScoreSnapshot).filter(
         ReviewScoreSnapshot.review_id == review.id,
         ReviewScoreSnapshot.revision_hash == request.expected_score_revision,

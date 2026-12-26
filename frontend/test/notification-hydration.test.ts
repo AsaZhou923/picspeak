@@ -119,6 +119,35 @@ for (const locale of ['en', 'zh', 'ja'] as const) {
   });
 }
 
+test('a failed first load shows only the error, and a later empty load shows the empty state', async () => {
+  const app = context('en', 'free');
+  app.modules['@/lib/auth-context'] = loadAuthAdapter(app.auth, true);
+  let fail = true;
+  app.modules['@/lib/api'].getNotifications = async () => {
+    if (fail) throw new Error('NOTIFICATIONS_DISABLED');
+    return { items: [], next_cursor: null };
+  };
+  const events = { addEventListener() {}, removeEventListener() {} };
+  const harness = componentHarness(source('NotificationsPageClient'), app.modules, {
+    window: events, document: { ...events, visibilityState: 'visible' }, navigator: { onLine: true },
+  });
+  const alerts = () => harness.nodes((node) => node.props?.role === 'alert').length;
+  try {
+    harness.render(); await settle(); harness.render();
+    assert.equal(alerts(), 1);
+    assert.ok(!harness.text().includes(enTranslations.notifications_empty));
+
+    fail = false;
+    const refresh = harness.nodes((node) => node.type === 'button' && JSON.stringify(node.props.children).includes(enTranslations.notifications_refresh))[0];
+    refresh.props.onClick();
+    harness.render(); await settle(); harness.render();
+    assert.equal(alerts(), 0);
+    assert.ok(harness.text().includes(enTranslations.notifications_empty));
+  } finally {
+    harness.unmount();
+  }
+});
+
 // Auth can restore session storage before a delayed account Suspense boundary
 // hydrates. Compare the actual initial HTML, without running passive effects.
 for (const locale of ['en', 'zh', 'ja'] as const) {

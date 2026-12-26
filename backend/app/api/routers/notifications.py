@@ -36,6 +36,7 @@ from app.services.notification_processor import (
     cleanup_expired_notifications,
     process_pending_notifications,
 )
+from app.services.product_analytics import cleanup_expired_web_vitals
 from app.services.review_task_processor import expire_review_tasks
 
 router = APIRouter(tags=['notifications'])
@@ -389,10 +390,12 @@ def process_notifications(
     request_logs_deleted = cleanup_expired_request_logs(db)
     rate_limit_counters_deleted = cleanup_expired_rate_limit_counters(db)
     idempotency_keys_deleted = cleanup_expired_idempotency_keys(db)
+    web_vitals_deleted = cleanup_expired_web_vitals(db)
     return {
         **processed,
         'expired_deleted': expired_deleted,
         'request_logs_deleted': request_logs_deleted,
         'rate_limit_counters_deleted': rate_limit_counters_deleted,
         'idempotency_keys_deleted': idempotency_keys_deleted,
+        'web_vitals_deleted': web_vitals_deleted,
     }

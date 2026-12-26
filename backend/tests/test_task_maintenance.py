@@ -140,15 +140,19 @@ class InternalTaskMaintenanceTests(unittest.TestCase):
             patch('app.api.routers.notifications.process_pending_notifications', return_value={'processed': 0, 'failed': 0}),
             patch('app.api.routers.notifications.cleanup_expired_notifications', return_value=0),
             patch('app.api.routers.notifications.cleanup_expired_request_logs', return_value=0),
+            patch('app.api.routers.notifications.cleanup_expired_web_vitals', return_value=7) as vitals,
         ):
             response = self.client.post('/api/v1/internal/notifications/process', headers={'X-Task-Dispatch-Secret': 'test-secret'})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.headers['cache-control'], 'private, no-store')
+        vitals.assert_called_once_with(self.db)
+        self.assertEqual(response.json()['web_vitals_deleted'], 7)
         reviews.assert_called_once_with(self.db)
         generations.assert_called_once_with(self.db)
 
     def test_unauthorized_scheduler_cannot_run_task_maintenance(self):
         with (
+            patch('app.api.routers.notifications.cleanup_expired_web_vitals') as vitals,
             patch.object(settings, 'cloud_tasks_enabled', True),
             patch.object(settings, 'cloud_tasks_secret', 'test-secret'),
             patch('app.api.routers.notifications.expire_review_tasks') as reviews,
@@ -156,5 +160,6 @@ class InternalTaskMaintenanceTests(unittest.TestCase):
         ):
             response = self.client.post('/api/v1/internal/notifications/process')
         self.assertEqual(response.status_code, 401)
+        vitals.assert_not_called()
         reviews.assert_not_called()
         generations.assert_not_called()

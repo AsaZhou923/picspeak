@@ -1849,6 +1849,34 @@ def record_product_event(
     return record
 
 
+def cleanup_expired_web_vitals(db, *, now: datetime | None = None) -> int:
+    """Expire only browser performance samples. Other events can carry business state."""
+    from sqlalchemy import select
+
+    from app.core.config import settings
+    from app.db.models import ProductAnalyticsEvent
+
+    days = settings.web_vital_retention_days
+    if days <= 0:
+        return 0
+    cutoff = (now or datetime.now(timezone.utc)) - timedelta(days=days)
+    chunk = min(max(settings.web_vital_cleanup_batch_size, 1), 10000)
+    ids = (
+        select(ProductAnalyticsEvent.id)
+        .where(
+            ProductAnalyticsEvent.event_name == 'web_vital_reported',
+            ProductAnalyticsEvent.dedupe_key.is_(None),
+            ProductAnalyticsEvent.created_at < cutoff,
+        )
+        .order_by(ProductAnalyticsEvent.created_at, ProductAnalyticsEvent.id)
+        .limit(chunk)
+        .with_for_update(skip_locked=True)
+    )
+    deleted = db.query(ProductAnalyticsEvent).filter(ProductAnalyticsEvent.id.in_(ids)).delete(synchronize_session=False)
+    db.commit()
+    return int(deleted or 0)
+
+
 def load_stage_a_snapshot_from_db(
     db,
     *,

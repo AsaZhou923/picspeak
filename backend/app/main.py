@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.deps import bind_guest_token
 from app.api.request_state import get_current_user_public_id
@@ -136,10 +137,15 @@ def _log_error_response(
         logger.warning('API request rejected', extra=log_payload)
 
 
-@app.exception_handler(HTTPException)
-async def http_exception_handler(request: Request, exc: HTTPException):
+# Registered on the Starlette base class so routing 404/405 responses share the envelope.
+@app.exception_handler(StarletteHTTPException)
+async def http_exception_handler(request: Request, exc: StarletteHTTPException):
     code, message, extra = normalize_http_error(exc.status_code, exc.detail)
-    _log_error_response(request, status_code=exc.status_code, code=code, message=message, extra=extra)
+    # The router raises the base class for unmatched paths and methods. Scanners hit
+    # those constantly, so they stay out of the warning log.
+    unmatched_route = exc.status_code in (404, 405) and not isinstance(exc, HTTPException)
+    if not unmatched_route:
+        _log_error_response(request, status_code=exc.status_code, code=code, message=message, extra=extra)
     response = _error_response(
         request,
         status_code=exc.status_code,

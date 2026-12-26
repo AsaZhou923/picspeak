@@ -1,5 +1,21 @@
 [
   {
+    "id": "2026-12-25-expired-photo-critiques-stay-open",
+    "date": "2026-12-25",
+    "showPopup": false,
+    "title": "Critiques stay open after the original photo expires",
+    "summary": "When an original photo is removed after its storage period, you can still read your critique, scores and suggestions, and the page explains that the photo has expired.",
+    "docPath": "docs/changelog/CHANGELOG.md#2026-12-25-expired-photo-critiques-stay-open",
+    "sections": [
+      {
+        "title": "Message center",
+        "items": [
+          "When messages fail to load, only the error is shown, without a “No messages yet” notice beside it."
+        ]
+      }
+    ]
+  },
+  {
     "id": "2026-12-21-checkout-and-payment-status",
     "date": "2026-12-21",
     "showPopup": false,

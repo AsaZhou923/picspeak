@@ -513,6 +513,7 @@ export default function ReviewPage() {
           <ReviewPhotoPanel
             photoUrl={photoUrl}
             photoError={photoError}
+            originalExpired={activeReview.photo_url === null}
             onImgLoad={setImgNaturalSize}
             onPhotoError={handlePhotoError}
             onZoomOpen={() => { setZoomMounted(true); setZoomOpen(true); }}
