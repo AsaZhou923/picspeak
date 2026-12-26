@@ -155,3 +155,18 @@ def test_failed_transaction_can_be_replayed_concurrently(store):
     with Session(engine) as db:
         assert db.query(UsageLedger).filter_by(billing_purchase_id=purchase_id).one().amount == -300
         assert db.query(BillingWebhookEvent).filter_by(account_id='acct_' + token).one().outcome == 'fulfilled'
+
+
+def test_concurrent_reversal_records_one_review_state_without_regranting(store):
+    engine, token, purchase_id, refunds = store
+    assert deliver(store, 'start', 'checkout.session.completed') == 'fulfilled'
+    refunds.append(dict(id='re_' + token, payment_intent='pi_' + token, amount=399, currency='usd', status='succeeded'))
+    assert deliver(store, 'first', 'refund.created') == 'refunded'
+    refunds[0]['status'] = 'failed'
+    assert race(store, ('f', 'refund.failed'), ('g', 'refund.updated'), ('f', 'refund.failed')) == [
+        'duplicate', 'refund_reversed_manual_review', 'refund_reversed_manual_review',
+    ]
+    with Session(engine) as db:
+        order = db.get(BillingPurchase, purchase_id)
+        assert order.status == 'refund_review' and order.refunded_amount == 0
+        assert db.query(UsageLedger).filter_by(billing_purchase_id=purchase_id).count() == 2

@@ -5,11 +5,12 @@ import re
 from datetime import datetime, timedelta, timezone
 
 from fastapi import status
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.errors import api_error
-from app.db.models import BillingActivationCode, BillingSubscription, User, UserPlan
+from app.db.models import BillingActivationCode, BillingSubscription, User, UserPlan, UserStatus
 
 ACTIVATION_CODE_PROVIDER = 'activation_code'
 ACTIVATION_CODE_SOURCE = 'ifdian'
@@ -47,6 +48,14 @@ def activation_code_prefix(value: str) -> str:
     return normalized[:8]
 
 
+def recurring_subscription_filter():
+    """One-time passes and legacy blank IDs have no manageable subscription."""
+    return (
+        func.trim(BillingSubscription.provider_subscription_id, ' \t\r\n') != '',
+        or_(BillingSubscription.purchase_kind.is_(None), BillingSubscription.purchase_kind == 'recurring'),
+    )
+
+
 def stripe_mode_allowed() -> bool:
     # Some live LS deployments still identify as dev. A sandbox payment
     # must never credit their shared ledger, even with a valid test signature.
@@ -82,7 +91,8 @@ def subscription_grants_pro_access(subscription: BillingSubscription, *, now: da
         return False
     if subscription.provider == 'stripe':
         if (
-            not settings.stripe_account_id
+            (subscription.raw_payload or {}).get('owner_deleted')
+            or not settings.stripe_account_id
             or subscription.store_id != settings.stripe_account_id
             or subscription.test_mode != settings.stripe_test_mode
             or not stripe_mode_allowed()
@@ -128,6 +138,8 @@ def current_period_ends_at(subscription: BillingSubscription) -> datetime | None
 
 
 def active_subscription_for_user(db: Session, user: User) -> BillingSubscription | None:
+    if user.status == UserStatus.deleted:
+        return None
     current = utc_now()
     subscriptions = (
         db.query(BillingSubscription)

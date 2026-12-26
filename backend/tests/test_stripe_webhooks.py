@@ -407,3 +407,101 @@ def test_wallet_unexplained_charge_remains_retryable(db, monkeypatch, status, am
     assert exc.value.status_code == 503
     assert db.query(BillingPurchase).one().refunded_amount == 0
     assert db.get(User, 1).plan == UserPlan.pro
+
+
+@pytest.mark.parametrize('sku', ['recurring', 'pro_pass', 'image_credits_300'])
+def test_verified_expiry_only_releases_unpaid_pending_checkout(db, monkeypatch, sku):
+    session, _, _ = setup(db, monkeypatch, sku)
+    session.update(status='expired', payment_status='unpaid', mode='subscription' if sku == 'recurring' else 'payment')
+    evt = event('expired', 'checkout.session.expired')
+    assert hooks.receive_stripe_event(db, evt) == 'checkout_expired'
+    assert hooks.receive_stripe_event(db, evt) == 'duplicate'
+    assert db.query(BillingPurchase).one().status == 'expired'
+    assert not db.query(UsageLedger).count()
+
+
+def test_expired_event_cannot_undo_paid_checkout(db, monkeypatch):
+    session, _, _ = setup(db, monkeypatch)
+    assert hooks.receive_stripe_event(db, event()) == 'fulfilled'
+    assert hooks.receive_stripe_event(db, event('stale', 'checkout.session.expired')) == 'ignored_checkout_expiry'
+    order = db.query(BillingPurchase).one()
+    assert order.status == 'paid'
+    assert db.query(UsageLedger).count() == 1
+
+
+@pytest.mark.parametrize('sku', ['pro_pass', 'image_credits_300'])
+def test_verified_refund_reversal_is_durable_review_not_another_grant(db, monkeypatch, sku):
+    from app.services.billing_reconciliation import build_billing_reconciliation
+
+    _, _, refunds = setup(db, monkeypatch, sku)
+    assert hooks.receive_stripe_event(db, event()) == 'fulfilled'
+    refunds.append(refund())
+    assert hooks.receive_stripe_event(db, event('2', 'refund.created')) == 'refunded'
+    refunds[0]['status'] = 'failed'
+    failed = event('3', 'refund.failed')
+    assert hooks.receive_stripe_event(db, failed) == 'refund_reversed_manual_review'
+    assert hooks.receive_stripe_event(db, failed) == 'duplicate'
+    assert hooks.receive_stripe_event(db, event('4', 'refund.updated')) == 'refund_reversed_manual_review'
+    order = db.query(BillingPurchase).one()
+    assert order.status == 'refund_review' and order.refunded_amount == 0
+    assert db.query(BillingRefund).one().status == 'failed'
+    assert not db.query(BillingWebhookEvent).filter_by(processed_at=None).count()
+    report = build_billing_reconciliation(db.query(BillingWebhookEvent).order_by(BillingWebhookEvent.id.desc()).all(),
+                                          [], test_mode=True)
+    assert report['fully_refunded_transactions'] == 0
+    assert report['currency_totals']['USD']['known_refunded_cents'] == 0
+    refunds.append(refund(rid='re_retry'))
+    retry = event('5', 'refund.updated')
+    retry['data']['object']['id'] = 're_retry'
+    assert hooks.receive_stripe_event(db, retry) == 'refunded'
+    assert order.status == 'refunded' and order.refunded_amount == 430
+    assert db.query(UsageLedger).count() == (2 if sku == 'image_credits_300' else 0)
+    assert db.get(User, 1).plan == UserPlan.free
+
+
+def test_missing_refund_evidence_cannot_reverse_an_existing_refund(db, monkeypatch):
+    _, _, refunds = setup(db, monkeypatch)
+    assert hooks.receive_stripe_event(db, event()) == 'fulfilled'
+    refunds.append(refund())
+    assert hooks.receive_stripe_event(db, event('2', 'refund.created')) == 'refunded'
+    refunds[:] = [refund(status='failed', rid='unrelated')]
+    failed = event('3', 'refund.failed')
+    failed['data']['object']['id'] = 'unrelated'
+    with pytest.raises(HTTPException):
+        hooks.receive_stripe_event(db, failed)
+    assert db.query(BillingPurchase).one().status == 'refunded'
+
+
+def test_processing_order_survives_expiry_and_expiry_is_owner_bound(db, monkeypatch):
+    session, _, _ = setup(db, monkeypatch)
+    order = db.query(BillingPurchase).one()
+    order.status = 'processing'
+    db.commit()
+    session.update(status='expired', payment_status='unpaid')
+    assert hooks.receive_stripe_event(db, event('a', 'checkout.session.expired')) == 'ignored_checkout_expiry'
+    assert order.status == 'processing'
+    session['customer'] = 'cus_other'
+    with pytest.raises(HTTPException):
+        hooks.receive_stripe_event(db, event('b', 'checkout.session.expired'))
+    assert order.status == 'processing'
+
+
+def test_verified_session_can_recover_a_lost_create_response(db, monkeypatch):
+    setup(db, monkeypatch)
+    order = db.query(BillingPurchase).one()
+    order.provider_session_id = None
+    db.commit()
+    assert hooks.receive_stripe_event(db, event()) == 'fulfilled'
+    assert order.provider_session_id == 'cs_test' and db.query(UsageLedger).count() == 1
+
+
+def test_deleted_account_one_time_payment_requires_review_without_a_grant(db, monkeypatch):
+    from app.db.models import UserStatus
+
+    setup(db, monkeypatch)
+    db.get(User, 1).status = UserStatus.deleted
+    db.commit()
+    assert hooks.receive_stripe_event(db, event()) == 'deleted_user_payment_review'
+    assert not db.query(UsageLedger).count()
+    assert not db.query(BillingPurchase).one().fulfilled_at
+    assert db.query(BillingWebhookEvent).one().payload_json['payment_fact']['amount'] == 430

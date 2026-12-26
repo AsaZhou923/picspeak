@@ -400,7 +400,10 @@ def build_operational_health_snapshot(
         status = 'attention'
     if stale_running or any(row['by_status']['DEAD_LETTER'] for row in task_rows.values()) or notifications.get('failed_events_present'):
         status = 'critical'
-    if billing_alerts & {'paid_unfulfilled', 'pending_paid_invoice_events'}:
+    if billing_alerts & {
+        'paid_unfulfilled', 'pending_paid_invoice_events', 'deleted_user_renewals',
+        'deleted_user_payments', 'migrated_ls_payments', 'reversed_refund_events',
+    }:
         status = 'critical'
 
     return {

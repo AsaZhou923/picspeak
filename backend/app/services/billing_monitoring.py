@@ -5,8 +5,8 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.db.models import BillingPurchase, BillingRefund, BillingSubscription, BillingWebhookEvent
-from app.services.billing_access import stripe_mode_allowed
+from app.db.models import BillingPurchase, BillingRefund, BillingSubscription, BillingWebhookEvent, User, UserStatus
+from app.services.billing_access import recurring_subscription_filter, stripe_mode_allowed
 
 
 def webhook_scope():
@@ -47,6 +47,12 @@ def billing_exceptions(db: Session, *, now: datetime, start: datetime, end: date
     obj = event.payload_json['data']['object']
     review = {
         'pending_webhooks': pending,
+        'migrated_ls_payments': and_(
+            in_window, event.provider == 'lemonsqueezy', event.outcome == 'archived_migrated_invoice',
+            event.event_name.in_(('subscription_payment_success', 'subscription_payment_recovered')),
+        ),
+        'reversed_refund_events': and_(in_window, stripe, event.outcome == 'refund_reversed_manual_review'),
+        'deleted_user_payments': and_(in_window, stripe, event.outcome == 'deleted_user_payment_review'),
         'wallet_country_review': and_(
             in_window, stripe, event.processed_at.is_not(None),
             event.payload_json['payment_fact']['wallet_country_review'].as_boolean().is_(True),
@@ -62,6 +68,20 @@ def billing_exceptions(db: Session, *, now: datetime, start: datetime, end: date
                                      event.outcome.in_(('ignored_user_not_found', 'ignored_identity_mismatch'))),
     }
     if settings.stripe_account_id and stripe_mode_allowed():
+        # The runtime key deliberately has no subscription write rights.
+        # Surface unresolved renewals immediately on account deletion, even
+        # before the next webhook, until cancellation is confirmed by Stripe.
+        metrics(
+            subscription.updated_at,
+            and_(subscription.provider == 'stripe', subscription.store_id == settings.stripe_account_id,
+                 subscription.test_mode == settings.stripe_test_mode, subscription.superseded_at.is_(None),
+                 *recurring_subscription_filter()),
+            deleted_user_renewals=and_(
+                subscription.user_id.in_(select(User.id).where(User.status == UserStatus.deleted)),
+                subscription.cancelled.is_(False),
+                subscription.status.notin_(('cancelled', 'canceled', 'expired', 'incomplete_expired')),
+            ),
+        )
         # Count pending wallet refunds once, even when several events describe
         # them. A charge event can arrive before the first refund event.
         first_seen = select(func.min(event.created_at)).where(

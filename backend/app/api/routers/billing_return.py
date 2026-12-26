@@ -16,7 +16,7 @@ router = APIRouter(tags=['billing'])
 
 class PurchaseStatus(BaseModel):
     sku: Literal['pro_pass', 'recurring', 'image_credits_300']
-    status: Literal['pending', 'fulfilled', 'refunded', 'failed']
+    status: Literal['pending', 'fulfilled', 'refunded', 'review', 'failed']
 
 
 @router.get('/billing/purchases/{purchase_id}', response_model=PurchaseStatus)
@@ -39,6 +39,8 @@ def get_purchase_status(
     ).one_or_none()
     if not purchase:
         raise missing
+    if purchase.status == 'refund_review':
+        return PurchaseStatus(sku=purchase.sku, status='review')
     if purchase.refunded_at or purchase.status == 'refunded':
         return PurchaseStatus(sku=purchase.sku, status='refunded')
     if purchase.status in {'failed', 'expired'}:

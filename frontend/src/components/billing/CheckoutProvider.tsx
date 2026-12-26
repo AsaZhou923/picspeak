@@ -54,7 +54,11 @@ export function CheckoutProvider({ children }: { children: ReactNode }) {
     const stillOwner = captureAuthOwner(owner);
     const requestScope = scope.current;
     const current = () => stillOwner() && requestScope === scope.current;
-    const open = () => openExternalCheckoutWindow(t('usage_checkout_loading'));
+    const open = () => {
+      // A new tab inherits session storage at the instant window.open runs.
+      rememberCheckoutReturnPath();
+      return openExternalCheckoutWindow(t('usage_checkout_loading'));
+    };
     // Keep direct checkout in the original click gesture for English and Japanese.
     let checkoutWindow = locale === 'zh' ? null : open();
     try {
@@ -65,7 +69,6 @@ export function CheckoutProvider({ children }: { children: ReactNode }) {
         return null;
       }
       if (!offer?.methods.length) {
-        rememberCheckoutReturnPath();
         if (locale === 'zh') checkoutWindow = open();
         return { token, checkoutWindow };
       }
@@ -78,7 +81,6 @@ export function CheckoutProvider({ children }: { children: ReactNode }) {
             pending.current = null;
             setChoice(null);
             if (!current()) return resolve(null);
-            rememberCheckoutReturnPath();
             resolve({
               token, checkoutWindow: open(),
               wallet: method ? { method, confirmed_country: 'CN', amount_fen: offer.amount_fen } : undefined,

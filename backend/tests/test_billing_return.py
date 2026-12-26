@@ -94,3 +94,11 @@ def test_status_requires_fulfillment_and_refunds_take_priority(shop):
         check('fulfilled')
     purchase.refunded_at = datetime.now(timezone.utc)
     check('refunded')
+
+
+def test_reversed_refund_is_not_shown_as_complete(shop):
+    db, purchase, lookup = shop
+    purchase.refunded_at = purchase.fulfilled_at = datetime.now(timezone.utc)
+    purchase.status = 'refund_review'
+    db.flush()
+    assert lookup().json()['status'] == 'review'

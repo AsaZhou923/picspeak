@@ -13,7 +13,8 @@ const compiled = ts.transpileModule(source, {
 function harness(locale: string, methods: string[]) {
   let resolveUsage: (data: object) => void = () => {};
   const usage = new Promise<object>((resolve) => { resolveUsage = resolve; });
-  const windows: object[] = [];
+  let saved = '/stale';
+  const windows: string[] = [];
   let usageCalls = 0;
   let cleanup: () => void;
   let choice: any;
@@ -30,9 +31,9 @@ function harness(locale: string, methods: string[]) {
       userInfo: { user_id: 'a' }, ensureToken: async () => 'token', captureAuthOwner: () => () => owner,
     }) },
     '@/lib/api': { getUsage: () => { usageCalls++; return usage; } },
-    '@/lib/checkout-return': { rememberCheckoutReturnPath: () => {} },
+    '@/lib/checkout-return': { rememberCheckoutReturnPath: () => { saved = '/generate?source=checkout'; } },
     '@/lib/external-checkout-window': {
-      openExternalCheckoutWindow: () => windows.push({}), closeExternalCheckoutWindow: () => {},
+      openExternalCheckoutWindow: () => windows.push(saved), closeExternalCheckoutWindow: () => {},
     },
   };
   const out: Record<string, any> = {};
@@ -49,7 +50,7 @@ test('English and Japanese go directly to the only checkout without requesting w
   for (const locale of ['en', 'ja']) {
     const ui = harness(locale, ['alipay']);
     const attempt = ui.prepare('pro_pass');
-    assert.equal(ui.windows.length, 1);
+    assert.deepEqual(ui.windows, ['/generate?source=checkout']);
     assert.equal((await attempt).wallet, undefined);
     assert.equal(ui.usageCalls(), 0);
   }
@@ -66,7 +67,7 @@ test('Chinese checkout never chooses a wallet by locale, remembers the selected 
     dialog.select(method);
     dialog.select(method);
     const { wallet } = await attempt;
-    assert.equal(ui.windows.length, 1);
+    assert.deepEqual(ui.windows, ['/generate?source=checkout']);
     assert.equal(wallet?.method, method);
     if (method) {
       assert.equal(wallet.confirmed_country, 'CN');
@@ -79,7 +80,7 @@ test('Chinese checkout without an enabled offer keeps the original single checko
   const ui = harness('zh', []);
   ui.quote();
   assert.equal((await ui.prepare('pro_pass')).wallet, undefined);
-  assert.equal(ui.windows.length, 1);
+  assert.deepEqual(ui.windows, ['/generate?source=checkout']);
 });
 
 test('an older quote or dialog cannot open checkout after an identity or locale change', async () => {

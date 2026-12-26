@@ -18,7 +18,7 @@ from app.core.config import settings
 from app.core.errors import ApiHTTPException
 from app.db.models import (
     BillingCustomerLink, BillingMigrationLink, BillingPurchase, BillingSubscription, BillingWebhookEvent,
-    ProductAnalyticsEvent, User, UserPlan,
+    ProductAnalyticsEvent, User, UserPlan, UserStatus,
 )
 from app.services import stripe_recurring as recurring
 from app.services import stripe_webhooks as hooks
@@ -189,6 +189,45 @@ class StripeRecurringTests(unittest.TestCase):
         self.deliver('customer.subscription.updated')
         self.assertFalse(subscription_grants_pro_access(self.row(), now=start))
         self.assertTrue(subscription_grants_pro_access(self.row(), now=start - timedelta(seconds=1)))
+
+    def test_deleted_owner_invoice_and_cancellation_record_facts_without_granting_access(self):
+        self.enterContext(patch.multiple(settings, stripe_webhook_enabled=True))
+        self.enterContext(patch.object(hooks, 'stripe_request', return_value={'id': 'acct_example'}))
+        self.user.status = UserStatus.deleted
+        self.db.commit()
+        paid = {'type': 'invoice.paid', 'id': 'evt_deleted', 'created': self.now, 'livemode': False,
+                'data': {'object': {**self.invoice, 'object': 'invoice'}}}
+        self.assertEqual(hooks.receive_stripe_event(self.db, paid), 'deleted_user_payment_review')
+        self.assertEqual(hooks.receive_stripe_event(self.db, paid), 'duplicate')
+        self.assertIsNone(self.purchase.fulfilled_at)
+        self.assertEqual(self.user.plan, UserPlan.free)
+        self.assertFalse(subscription_grants_pro_access(self.row()))
+        self.assertEqual(self.row().last_payment_status, 'success')
+        self.assertEqual(self.db.query(BillingWebhookEvent).one().payload_json['payment_fact']['amount'], 399)
+        self.sub['status'] = 'canceled'
+        deleted = {**paid, 'id': 'evt_closed', 'type': 'customer.subscription.deleted',
+                   'data': {'object': {**self.sub, 'object': 'subscription'}}}
+        self.assertEqual(hooks.receive_stripe_event(self.db, deleted), 'deleted_user_subscription_recorded')
+        self.assertTrue(self.row().cancelled)
+        self.assertIsNone(self.row().renews_at)
+        self.assertFalse(subscription_grants_pro_access(self.row()))
+        self.assertEqual(self.db.query(BillingWebhookEvent).filter_by(processed_at=None).count(), 0)
+        self.assertEqual(self.db.query(ProductAnalyticsEvent).count(), 0)
+        self.notify.assert_not_called()
+
+    def test_deleted_owner_renewal_cannot_extend_prior_coverage(self):
+        self.renewal()
+        paid_through = self.row().paid_through
+        self.user.status = UserStatus.deleted
+        self.db.commit()
+        self.invoice.update(status='paid', amount_paid=399)
+        self.notify.reset_mock()
+        self.assertEqual(self.deliver(), 'deleted_user_payment_review')
+        self.assertEqual(self.row().last_invoice_id, 'in_2')
+        self.assertEqual(self.row().paid_through, paid_through)
+        self.assertFalse(subscription_grants_pro_access(self.row()))
+        self.assertIsNone(stripe_renewal_pending_until(self.row()))
+        self.notify.assert_not_called()
 
     def test_signed_invoice_survives_receipt_redaction_and_retry(self):
         self.enterContext(patch.multiple(settings, stripe_webhook_enabled=True, stripe_webhook_secret='synthetic'))

@@ -66,7 +66,7 @@ function PaymentReturn() {
           timer = window.setTimeout(() => void check(index + 1), 2500);
         } else {
           window.clearTimeout(deadline);
-          if (order?.status === 'fulfilled' || order?.status === 'refunded' || !order) {
+          if (order?.status === 'fulfilled' || order?.status === 'refunded' || order?.status === 'review' || !order) {
             notifyBillingChange(owner);
           }
           setResult({ owner, purchase, state, attempt });

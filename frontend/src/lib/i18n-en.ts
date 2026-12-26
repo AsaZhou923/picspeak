@@ -274,8 +274,8 @@ export const enTranslations = {
     pro_offer_label: '',
     pro_offer_highlight: 'Pro',
     updates_label: 'Updates',
-    updates_hint_home: "Critiques stay open after the original photo expires",
-    updates_hint_latest: "Critiques stay open after the original photo expires",
+    updates_hint_home: "Resume checkout after an interruption",
+    updates_hint_latest: "Resume checkout after an interruption",
     contact_label: 'Contact',
     contact_headline: 'Get in Touch',
 

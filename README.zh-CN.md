@@ -139,7 +139,7 @@ PicSpeak 在 Build Week 之前已经存在。活动期间，单张点评扩展�
 
 ## 📝 更新记录
 
-最新条目：[原图过期后，点评仍可正常查看](docs/changelog/CHANGELOG.md#2026-12-25-expired-photo-critiques-stay-open)。更早的条目见[完整 Changelog](docs/changelog/CHANGELOG.md)。
+最新条目：[结账中断后可以重新购买](docs/changelog/CHANGELOG.md#2026-12-26-checkout-recovery)。更早的条目见[完整 Changelog](docs/changelog/CHANGELOG.md)。
 
 ## 🤝 参与贡献
 
