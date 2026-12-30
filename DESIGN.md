@@ -119,6 +119,7 @@ Needs: a real output preview, product loop explanation, transparent limits and o
 
 - Desktop navigation exposes the primary Improve and Create entries; secondary discovery links can live in a grouped menu or footer.
 - Mobile navigation contains at most five persistent destinations and uses labels, not icons alone. It is a fixed bottom tab bar; the shared shell reserves its height so it never covers content.
+- Below `md`, the top bar keeps the home mark, inbox, sign-in/sign-up or avatar, and one menu button. Quota and plans, Lens Notes, account pages, language and theme sit in that menu, so each is at most two taps from any page. The menu stays between the top bar and the bottom tabs and scrolls when it does not fit.
 - The active destination is indicated by shape and typography in addition to color.
 - The header owns its layout offset. Pages must not guess fixed-header height independently.
 - Marketing routes and application routes may use distinct headers, but they share brand, token and interaction rules.

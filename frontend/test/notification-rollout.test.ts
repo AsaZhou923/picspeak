@@ -162,15 +162,23 @@ const quickIconsUrl = moduleUrl(`import { createElement } from ${JSON.stringify(
 function Icon(props) { return createElement('svg', { ...props, 'data-icon': true }); }
 export const BadgeDollarSign = Icon;
 export const Bell = Icon;
+export const BookOpen = Icon;
 export const ChevronDown = Icon;
 export const ChevronRight = Icon;
 export const Clock = Icon;
+export const Gauge = Icon;
 export const Heart = Icon;
+export const Home = Icon;
+export const LogIn = Icon;
+export const LogOut = Icon;
+export const Menu = Icon;
 export const Moon = Icon;
 export const Repeat2 = Icon;
 export const Sun = Icon;
+export const UserPlus = Icon;
 export const UserRound = Icon;
 export const Wand2 = Icon;
+export const X = Icon;
 `);
 const quickClerkUrl = moduleUrl(`export function Show({ children }) { return children ?? null; }
 export function SignInButton({ children }) { return children ?? null; }
@@ -188,6 +196,7 @@ export { QuickLinksMenu };`,
     'next/navigation': quickNavigationUrl,
     '@/lib/auth-context': quickAuthUrl,
     '@/lib/hooks/useOnClickOutside': moduleUrl('export default function useOnClickOutside() {}'),
+    '@/lib/blog-ui': moduleUrl('export function getBlogUi() { return { navLabel: "Blog" }; }'),
     '@/lib/i18n': quickI18nUrl,
     '@/lib/theme-context': moduleUrl('export function useTheme() { return { theme: "dark", toggleTheme: () => {} }; }'),
     '@/lib/retake-coach-copy': moduleUrl('export function getRetakeCoachCopy() { return { nav: "Retake Coach" }; }'),

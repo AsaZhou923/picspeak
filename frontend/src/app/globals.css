@@ -244,6 +244,47 @@ h3 {
 }
 
 @layer components {
+  /* Header menus stay between the 3.5rem top bar and the bottom tabs, and
+     scroll inside that space so the last entry is reachable on short screens. */
+  .header-menu-panel {
+    --menu-chrome: 4.5rem;
+    position: absolute;
+    right: 0;
+    top: 100%;
+    z-index: 50;
+    margin-top: 0.5rem;
+    max-height: calc(100vh - var(--menu-chrome));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .header-menu-panel-mobile {
+    --menu-chrome: calc(7.75rem + env(safe-area-inset-bottom));
+    width: min(18rem, calc(100vw - 2rem));
+  }
+
+  @supports (height: 100dvh) {
+    .header-menu-panel {
+      max-height: calc(100dvh - var(--menu-chrome));
+    }
+  }
+
+  .mobile-menu-grid {
+    display: grid;
+  }
+
+  /* A phone held sideways: two columns keep most entries visible at once. */
+  @media (min-width: 520px) and (max-height: 480px) {
+    .header-menu-panel-mobile {
+      width: min(30rem, calc(100vw - 2rem));
+    }
+
+    .mobile-menu-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      column-gap: 0.25rem;
+    }
+  }
+
   .ui-panel {
     border: 1px solid rgb(var(--color-border-subtle));
     border-radius: var(--radius-card);

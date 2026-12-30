@@ -1,5 +1,23 @@
 [
   {
+    "id": "2026-12-30-mobile-navigation",
+    "date": "2026-12-30",
+    "showPopup": false,
+    "title": "Find your quota, plans and articles faster on your phone",
+    "summary": "The menu at the top of the phone screen now opens your quota, plans and the blog directly, without scrolling to the bottom of the page. Home, language and theme are in the same menu.",
+    "docPath": "docs/changelog/CHANGELOG.md#2026-12-30-mobile-navigation",
+    "sections": [
+      {
+        "title": "Phone navigation",
+        "items": [
+          "If you do not have an account yet, the phone top bar shows both sign in and sign up.",
+          "Tap your remaining critiques in the workspace to see your quota and plan.",
+          "Top bar buttons are no longer cut off on small phones and upright tablets, and the last menu entry can be tapped in landscape."
+        ]
+      }
+    ]
+  },
+  {
     "id": "2026-12-26-checkout-recovery",
     "date": "2026-12-26",
     "showPopup": false,

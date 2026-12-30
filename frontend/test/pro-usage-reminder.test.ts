@@ -26,7 +26,8 @@ function moduleUrl(source: string, imports: Record<string, string> = {}): string
 const noticeUrl = moduleUrl(await readFile(new URL('../src/components/billing/ProMonthlyUsageNotice.tsx', import.meta.url), 'utf8'));
 const { default: ProMonthlyUsageNotice } = await import(noticeUrl);
 const { QuotaBanner } = await import(moduleUrl(await readFile(new URL('../src/features/workspace/components/QuotaBanner.tsx', import.meta.url), 'utf8'), {
-  'lucide-react': moduleUrl('export const Info = () => null;'),
+  'next/link': moduleUrl('export default function Link({ href, children, className }) { return <a href={href} className={className}>{children}</a>; }'),
+  'lucide-react': moduleUrl('export const Info = () => null; export const ChevronRight = () => null;'),
   '@/lib/auth-context': moduleUrl('export const planLabel = (plan) => plan; export const planColor = () => "";'),
   '@/components/ui/Badge': moduleUrl('export default function Badge({children}) { return children; }'),
   '@/components/auth/ClerkSignInTrigger': moduleUrl('export default function ClerkSignInTrigger({children,fallbackRedirectUrl}) { return <button data-sign-in={fallbackRedirectUrl}>{children}</button>; }'),
@@ -88,7 +89,10 @@ test('Guest exhaustion offers Free account recovery and preserves return context
     if (remainingQuota === 0) {
       assert.ok(html.includes(returnPath.replaceAll('&', '&amp;')));
       assert.ok(html.includes(enTranslations.quota_modal_upgrade));
-      assert.doesNotMatch(html, /account\/usage|checkout|\$3\.99/);
+      // The quota summary links to the usage page; the recovery prompt itself must not lead to a purchase.
+      const recovery = html.replace(/<a href="\/account\/usage"[^>]*>.*?<\/a>/, '');
+      assert.notEqual(recovery, html);
+      assert.doesNotMatch(recovery, /account\/usage|checkout|\$3\.99/);
     }
   }
 });

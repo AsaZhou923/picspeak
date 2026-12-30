@@ -160,8 +160,9 @@ test('desktop headers keep every label on one line in all locales between md and
   assert.match(read('src/components/layout/MarketingHeader.tsx'), /'whitespace-nowrap font-semibold text-gold[^']*'\s*: 'whitespace-nowrap text-ink-muted hover:text-ink'/);
   assert.match(controls, /flex h-11 items-center gap-1 whitespace-nowrap rounded-control px-2 text-sm text-ink-muted/);
   assert.match(controls, /<span className="hidden whitespace-nowrap sm:inline md:hidden xl:inline">\{t\('nav_more'\)\}<\/span>/);
-  const signUpButtons = controls.match(/sm:inline-flex sm:px-3 md:hidden lg:inline-flex"\s*>\s*\{authLabels\.signUp\}/g) ?? [];
-  assert.equal(signUpButtons.length, 2, 'both sign-up buttons step aside between md and lg; sign-in stays visible');
+  assert.match(controls, /'hidden sm:inline-flex xl:inline-flex' : 'inline-flex lg:inline-flex'\} [^`]*md:hidden`\}\s*>\s*\{authLabels\.signUp\}/, 'sign-up steps aside between md and lg');
+  assert.match(controls, /className=\{`flex h-11 min-w-11 items-center justify-center rounded-full border/, 'the menu trigger is a 44px target at every width');
+  assert.match(controls, /hidden min-h-11 [^"]*lg:inline-flex"\s*>\s*\{t\('logout'\)\}/, 'inline sign-out waits for lg; the dropdown has it below that');
 });
 
 test('route content does not introduce a second main landmark', () => {
@@ -210,19 +211,12 @@ test('sticky headers are not defeated by a scroll container on body', () => {
   assert.match(css, /\nhtml \{\s*overflow-x: hidden;/);
 });
 
-test('mobile tab bar keeps one order across the app and marketing headers', () => {
-  const tabOrder = (file: string) => {
-    const source = read(file);
-    const tabs = source.slice(source.lastIndexOf('fixed inset-x-0 bottom-0'));
-    return [...tabs.matchAll(/href="(\/[a-z/]+)"/g)].map((match) => match[1]);
-  };
-  const marketing = read('src/components/layout/MarketingHeader.tsx');
-  const marketingList = marketing.slice(marketing.indexOf('const MOBILE_MARKETING_LINKS'), marketing.indexOf('export default function'));
-  const marketingOrder = [...marketingList.matchAll(/href: '(\/[a-z/]+)'/g)].map((match) => match[1]);
-  const appOrder = tabOrder('src/components/layout/Header.tsx');
-
-  assert.deepEqual(appOrder, ['/workspace', '/gallery', '/retake', '/generate', '/account/practice']);
-  assert.deepEqual(marketingOrder, appOrder);
+test('app and marketing headers share one mobile tab bar', () => {
+  for (const file of ['src/components/layout/Header.tsx', 'src/components/layout/MarketingHeader.tsx']) {
+    const header = read(file);
+    assert.match(header, /<MobileTabBar \/>/, file);
+    assert.doesNotMatch(header, /fixed inset-x-0 bottom-0/, `${file}: no private copy of the tabs`);
+  }
 });
 
 test('signed-in visitors do not get a second account button in the home hero', () => {
