@@ -1,15 +1,17 @@
 from __future__ import annotations
 
 import secrets
+from typing import Literal
 
 from fastapi import APIRouter, Depends, Request, Response, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import CurrentActor, get_current_actor, get_db
+from app.api.deps import CurrentActor, get_current_actor, get_db, get_optional_actor, rate_limit_endpoint
 from app.core.config import settings
 from app.core.errors import api_error
-from app.db.models import Review, ReviewTask, ReviewTaskEvent, TaskStatus
-from app.schemas import InternalTaskExecuteRequest, TaskStatusResponse
+from app.db.models import ImageGenerationTask, Review, ReviewTask, ReviewTaskEvent, TaskStatus, UserPlan
+from app.schemas import ActiveTask, InternalTaskExecuteRequest, TaskStatusResponse
+from app.services.guard import enforce_guest_api_rate_limit, guest_rate_limit_scope_key
 from app.services.image_generation_task_processor import process_image_generation_task
 from app.services.review_task_processor import (
     process_review_task,
@@ -70,6 +72,45 @@ def _load_task_snapshot(db: Session, *, task_id: str, owner_user_id: int) -> tup
         .first()
     )
     return task, review, latest_event
+
+
+@router.get('/me/active-tasks')
+def list_active_tasks(
+    kind: Literal['review', 'generation'],
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+    actor: CurrentActor | None = Depends(get_optional_actor),
+) -> list[ActiveTask]:
+    """Locate unfinished work without opening history or creating a guest."""
+    response.headers['Cache-Control'] = 'private, no-store'
+    if actor is None:
+        raise api_error(status.HTTP_401_UNAUTHORIZED, 'AUTH_MISSING', 'Sign in to check tasks')
+    if actor.plan == UserPlan.guest:
+        enforce_guest_api_rate_limit(db, actor, rate_limit_endpoint(request), guest_rate_limit_scope_key(request, actor.user))
+        db.commit()
+
+    model = ReviewTask if kind == 'review' else ImageGenerationTask
+    fields = [model.public_id, model.status, model.progress, model.created_at]
+    if kind == 'review':
+        fields.append(ReviewTask.mode)
+    rows = (
+        db.query(*fields)
+        .filter(model.owner_user_id == actor.user.id, model.status.in_((TaskStatus.PENDING, TaskStatus.RUNNING)))
+        .order_by(model.created_at.desc(), model.id.desc())
+        .limit(20)
+        .all()
+    )
+    return [
+        ActiveTask(
+            task_id=row.public_id,
+            status=row.status.value,
+            progress=row.progress,
+            created_at=row.created_at,
+            mode=row.mode.value if kind == 'review' else None,
+        )
+        for row in rows
+    ]
 
 
 @router.get('/tasks/{task_id}', response_model=TaskStatusResponse)

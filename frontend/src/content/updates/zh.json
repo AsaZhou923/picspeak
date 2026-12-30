@@ -1,5 +1,23 @@
 [
   {
+    "id": "2026-12-30-review-recovery",
+    "date": "2026-12-30",
+    "showPopup": false,
+    "title": "离开等待页，也能找回点评和生图进度",
+    "summary": "在工作台、AI 创作或相应的历史页，可以查看正在处理的任务。点评耗时较长时可刷新原任务，无需重复提交。",
+    "docPath": "docs/changelog/CHANGELOG.md#2026-12-30-review-recovery",
+    "sections": [
+      {
+        "title": "保存与分享",
+        "items": [
+          "保存标签、备注或更改分享设置失败时，历史列表和正在编辑的内容会留在当前页面，方便重试。",
+          "游客可先登录，回到原点评再点收藏。",
+          "分享页会显示完整构图，点照片即可放大。"
+        ]
+      }
+    ]
+  },
+  {
     "id": "2026-12-30-mobile-navigation",
     "date": "2026-12-30",
     "showPopup": false,

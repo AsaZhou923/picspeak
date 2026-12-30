@@ -32,6 +32,7 @@ function harness(search = '') {
   const t = (key: string) => `${locale}:${key}`;
   const templateCopyKey = (key: string) => ({ prompt: `${key}.prompt`, label: `${key}.label` });
   const modules: Record<string, unknown> = {
+    '@/components/ActiveTasks': { default: 'ActiveTasks' },
     react: {
       useState(initial: unknown) {
         const index = cursor++;

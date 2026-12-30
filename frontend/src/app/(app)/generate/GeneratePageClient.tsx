@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { AlertCircle, ImageIcon } from 'lucide-react';
 import { SignInButton } from '@clerk/nextjs';
+import ActiveTasks from '@/components/ActiveTasks';
 import { createGeneration, getGenerationTemplates, getMyGenerations } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { ApiException, GeneratedImageItem, GenerationQuality, GenerationSize } from '@/lib/types';
@@ -68,6 +69,7 @@ function GeneratePageContent() {
   const { t, locale } = useI18n();
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const submittingRef = useRef(false);
+  const [taskRefresh, setTaskRefresh] = useState(0);
   const identity = userInfo?.user_id ?? '';
   const identityRef = useRef({ identity, revision: 0 });
   if (identityRef.current.identity !== identity) {
@@ -279,6 +281,7 @@ function GeneratePageContent() {
     submittingRef.current = true;
     const owner = identity;
     let handedOff = false;
+    let submission: 'sending' | 'accepted' | undefined;
     const revision = identityRef.current.revision;
     const isOwnerCurrent = captureAuthOwner(owner);
     const isScopeCurrent = () => mountedRef.current && identityRef.current.revision === revision;
@@ -309,13 +312,20 @@ function GeneratePageContent() {
         }
       );
       if (!isCurrent()) return;
+      submission = 'sending';
       const result = await createGeneration(pendingRequest.payload, activeToken);
+      submission = 'accepted';
       if (!isCurrent()) return;
       router.push(`/generation-tasks/${result.task_id}`);
       handedOff = true;
       completeGenerationRequest(pendingRequest);
     } catch (err) {
       if (!isCurrent()) return;
+      if (submission) setTaskRefresh(n => n + 1);
+      if (submission === 'accepted') {
+        setError(t('task_navigation_interrupted'));
+        return;
+      }
       if (err instanceof ApiException && err.code === 'IMAGE_GENERATION_CREDITS_EXHAUSTED') {
         void trackProductEvent('generation_credit_exhausted', {
           token: token ?? undefined,
@@ -332,7 +342,9 @@ function GeneratePageContent() {
           },
         });
       }
-      setError(formatUserFacingError(t, err, t('generation_error_fallback')));
+      setError(submission === 'sending' && !(err instanceof ApiException)
+        ? t('task_submit_unconfirmed')
+        : formatUserFacingError(t, err, t('generation_error_fallback')));
     } finally {
       if (!handedOff && isScopeCurrent()) {
         submittingRef.current = false;
@@ -394,6 +406,7 @@ function GeneratePageContent() {
     <div className="min-h-screen">
       <div className="mx-auto max-w-workspace px-4 py-8 sm:px-6 sm:py-12">
         <GeneratePageHeader t={t} />
+        <ActiveTasks refreshVersion={taskRefresh} kind="generation" />
 
         <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_360px]">
           <GenerateFormPanel

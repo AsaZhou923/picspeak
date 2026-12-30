@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RotateCcw, Save, Search, Tags } from 'lucide-react';
 import type { ReviewHistoryItem } from '@/lib/types';
 import {
@@ -8,6 +8,7 @@ import {
   REVIEW_ORGANIZATION_TAG_LIMIT,
   buildReviewOrganizationPayload,
   draftFromReviewOrganization,
+  reconcileReviewOrganizationDraft,
   reviewOrganizationDraftIsDirty,
   reviewOrganizationTagDraftStats,
   type ReviewOrganizationDraft,
@@ -100,30 +101,65 @@ export function ReviewOrganizationPanel({
   locale,
   busy,
   status,
+  error,
+  unsaved,
   showItemSelect = true,
   onSelect,
   onSave,
+  onDirtyChange,
+  onDiscard,
+  onWithdraw,
 }: {
   item: ReviewOrganizationPanelItem | null;
   items: ReviewOrganizationPanelItem[];
   locale: string;
   busy: boolean;
   status: string;
+  error?: string;
+  /** Submitted values not confirmed as saved; restored when the record is shown again. */
+  unsaved?: { tags: string[]; note: string } | null;
   showItemSelect?: boolean;
   onSelect: (reviewId: string) => void;
   onSave: (payload: { tags: string[]; note: string }) => Promise<void>;
+  onDirtyChange?: (dirty: boolean) => void;
+  onDiscard?: () => void;
+  /** The user edited the draft back to the saved values. */
+  onWithdraw?: () => void;
 }) {
   const copy = COPY[(locale as Locale) in COPY ? locale as Locale : 'en'];
-  const [draft, setDraft] = useState<ReviewOrganizationDraft>(() => draftFromReviewOrganization(item?.tags, item?.note));
+  const [draft, setDraft] = useState<ReviewOrganizationDraft>(() => (
+    draftFromReviewOrganization(unsaved ? unsaved.tags : item?.tags, unsaved ? unsaved.note : item?.note)
+  ));
+  const recordRef = useRef(item);
+  const unsavedRef = useRef(unsaved);
+  unsavedRef.current = unsaved;
   const tagStats = useMemo(() => reviewOrganizationTagDraftStats(draft.tagsText), [draft.tagsText]);
   const dirty = reviewOrganizationDraftIsDirty(draft, item?.tags, item?.note);
   const noteLength = draft.note.length;
 
   useEffect(() => {
-    setDraft(draftFromReviewOrganization(item?.tags, item?.note));
+    const previous = recordRef.current;
+    const pending = unsavedRef.current;
+    recordRef.current = item;
+    setDraft((current) => reconcileReviewOrganizationDraft(current, previous, item, pending));
+    // Only the saved values matter; other fields of the record change independently.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [item?.review_id, item?.tags, item?.note]);
 
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+    return () => onDirtyChange?.(false);
+  }, [dirty, onDirtyChange]);
+
+  const editDraft = (patch: Partial<ReviewOrganizationDraft>) => {
+    const next = { ...draft, ...patch };
+    setDraft(next);
+    // Typing back to the saved values withdraws the draft, as the cancel button does.
+    if (dirty && !reviewOrganizationDraftIsDirty(next, item?.tags, item?.note)) onWithdraw?.();
+  };
+
   const handleCancel = () => {
+    onDiscard?.();
     setDraft(draftFromReviewOrganization(item?.tags, item?.note));
   };
 
@@ -187,6 +223,7 @@ export function ReviewOrganizationPanel({
                 value={item?.review_id ?? ''}
                 onChange={(event) => {
                   if (!confirmDiscard()) return;
+                  if (dirty) onDiscard?.();
                   onSelect(event.target.value);
                 }}
                 className="min-h-11 w-full rounded-control border border-border bg-void/60 px-3 py-2.5 text-sm text-ink outline-none focus:border-gold/40"
@@ -206,7 +243,7 @@ export function ReviewOrganizationPanel({
               <span>{copy.tags}</span>
               <textarea
                 value={draft.tagsText}
-                onChange={(event) => setDraft((prev) => ({ ...prev, tagsText: event.target.value }))}
+                onChange={(event) => editDraft({ tagsText: event.target.value })}
                 disabled={!item}
                 rows={4}
                 className="w-full rounded-control border border-border bg-void/60 px-3 py-2.5 text-sm text-ink outline-none focus:border-gold/40 disabled:opacity-50"
@@ -225,7 +262,7 @@ export function ReviewOrganizationPanel({
               <span>{copy.note}</span>
               <textarea
                 value={draft.note}
-                onChange={(event) => setDraft((prev) => ({ ...prev, note: event.target.value.slice(0, REVIEW_ORGANIZATION_NOTE_MAX_LENGTH) }))}
+                onChange={(event) => editDraft({ note: event.target.value.slice(0, REVIEW_ORGANIZATION_NOTE_MAX_LENGTH) })}
                 disabled={!item}
                 rows={4}
                 className="w-full rounded-control border border-border bg-void/60 px-3 py-2.5 text-sm text-ink outline-none focus:border-gold/40 disabled:opacity-50"
@@ -258,8 +295,9 @@ export function ReviewOrganizationPanel({
           {copy.cancel}
         </button>
         {dirty && <span className="text-xs text-gold">{copy.unsaved}</span>}
-        {status && <span className="text-xs text-sage">{status === 'saved' ? copy.saved : status}</span>}
+        {status && !(status === 'saved' && dirty) && <span role="status" className="text-xs text-sage">{status === 'saved' ? copy.saved : status}</span>}
       </div>
+      {error && <p role="alert" className="mt-3 rounded-control border border-rust/20 bg-rust/5 px-3 py-2 text-sm text-rust">{error}</p>}
     </section>
   );
 }

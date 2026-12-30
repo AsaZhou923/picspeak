@@ -9,6 +9,7 @@ import { createPracticeSession, createReview, getPracticeConfig, getPracticeSess
 import { useAuth } from '@/lib/auth-context';
 import { ApiException, ImageType, PracticeKind, PracticeSessionResponse, ReviewCreateAsyncResponse, ReviewCreateRequest, ReviewCreateSyncResponse, ReviewModel } from '@/lib/types';
 import ImageUploader from '@/components/upload/ImageUploader';
+import ActiveTasks from '@/components/ActiveTasks';
 import LoadingSpinner from '@/components/ui/LoadingSpinner';
 import ProPromoCard from '@/components/marketing/ProPromoCard';
 import { useI18n } from '@/lib/i18n';
@@ -165,6 +166,7 @@ function WorkspacePageContent() {
   const router = useRouter();
   const { token, ensureToken, captureAuthOwner, userInfo } = useAuth();
   const submittingRef = useRef(false);
+  const [taskRefresh, setTaskRefresh] = useState(0);
   const practiceAcceptingRef = useRef(false);
   const identity = userInfo?.user_id ?? token;
   const identityRef = useRef({ identity, revision: 0 });
@@ -478,6 +480,7 @@ function WorkspacePageContent() {
     });
     submittingRef.current = true;
     let handedOff = false;
+    let submission: 'sending' | 'accepted' | undefined;
     const revision = identityRef.current.revision;
     const isOwnerCurrent = captureAuthOwner(userInfo?.user_id ?? null);
     const isScopeCurrent = () => mountedRef.current && identityRef.current.revision === revision;
@@ -576,7 +579,9 @@ function WorkspacePageContent() {
           photoId: activePhotoId,
         });
       }
+      submission = 'sending';
       const result = await createReview(pendingRequest?.payload ?? requestPayload, tok);
+      submission = 'accepted';
       if (!isCurrent()) return;
       if ('task_id' in result) {
         const asyncResult = result as ReviewCreateAsyncResponse;
@@ -652,8 +657,12 @@ function WorkspacePageContent() {
       if (pendingRequest) completeReviewRequest(pendingRequest);
     } catch (err) {
       if (!isCurrent()) return;
+      // The server may already have accepted the task even if its reply was lost.
+      if (submission) setTaskRefresh(n => n + 1);
       setStage('ready');
-      if (err instanceof ApiException) {
+      if (submission === 'accepted') {
+        setErrMessage(t('task_navigation_interrupted'));
+      } else if (err instanceof ApiException) {
         if (['RATE_LIMIT_EXCEEDED', 'RATE_LIMITED', 'QUOTA_EXCEEDED', 'PRO_REVIEW_RATE_LIMITED'].includes(err.code)) {
           const freshUsage = await fetchUsage({ force: true });
           if (!isCurrent()) return;
@@ -673,7 +682,7 @@ function WorkspacePageContent() {
           setErrMessage(formatUserFacingError(t, err, t('task_failed_detail')));
         }
       } else {
-        setErrMessage(formatUserFacingError(t, err, t('err_upload')));
+        setErrMessage(submission === 'sending' ? t('task_submit_unconfirmed') : formatUserFacingError(t, err, t('err_upload')));
       }
     } finally {
       if (!handedOff && isScopeCurrent()) {
@@ -882,6 +891,7 @@ function WorkspacePageContent() {
           />
         </div>
 
+        <ActiveTasks refreshVersion={taskRefresh} kind="review" />
         <div className="animate-slide-up anim-fill-both delay-100">
           {unresolvedPracticeSession && (
             <p role={practiceError ? 'alert' : 'status'} className="ui-panel mb-6 max-w-task p-5 text-sm text-ink-muted">

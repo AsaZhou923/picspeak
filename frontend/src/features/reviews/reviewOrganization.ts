@@ -102,6 +102,29 @@ export function reviewOrganizationDraftIsDirty(
   return draft.tagsText !== persisted.tagsText || draft.note !== persisted.note;
 }
 
+type ReviewOrganizationRecord = { review_id: string; tags?: string[] | null; note?: string | null };
+
+/**
+ * Chooses the draft after the selected record or its saved values change.
+ * Edits made while a save is in flight, or while another action refreshes the
+ * same record, survive unless the saved values already contain them.
+ */
+export function reconcileReviewOrganizationDraft(
+  current: ReviewOrganizationDraft,
+  previous: ReviewOrganizationRecord | null,
+  next: ReviewOrganizationRecord | null,
+  unsaved?: { tags: string[]; note: string } | null,
+): ReviewOrganizationDraft {
+  const persisted = draftFromReviewOrganization(next?.tags, next?.note);
+  if (previous?.review_id !== next?.review_id) {
+    return unsaved ? draftFromReviewOrganization(unsaved.tags, unsaved.note) : persisted;
+  }
+  if (!reviewOrganizationDraftIsDirty(current, previous?.tags, previous?.note)) return persisted;
+  const submitted = buildReviewOrganizationPayload(current);
+  const alreadySaved = submitted.tags.join(', ') === persisted.tagsText && submitted.note === persisted.note;
+  return alreadySaved ? persisted : current;
+}
+
 export function normalizeReviewSearchText(input: string): string {
   return input.replace(/\s+/g, ' ').trim().slice(0, REVIEW_ORGANIZATION_SEARCH_MAX_LENGTH);
 }

@@ -24,6 +24,9 @@ test('zoom overlay traps focus around the image and every toolbar control', () =
   const controls = descendants.filter(node => node.type === 'button');
   assert.equal(controls.length, 4, 'Close, minus, plus, reset must all be inside focus trap');
   assert.ok(controls.some(node => node.props.ref === trapOptions.initialFocusRef));
+  for (const control of controls) assert.match(control.props.className, /\bh-11 w-11\b/, 'controls need a 44px target');
+  const close = controls.find(node => node.props.ref === trapOptions.initialFocusRef);
+  assert.match(close.props.className, /\bz-10\b/, 'Close must stay above a tall, wide or zoomed photo');
   assert.ok(descendants.some(node => node.type === 'img'));
   assert.equal(trapOptions.open, true);
   trapOptions.onClose(); assert.equal(closed, 1);

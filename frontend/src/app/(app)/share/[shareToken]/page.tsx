@@ -1,13 +1,14 @@
+/* eslint-disable @next/next/no-img-element -- Shared photos keep their natural ratio; dimensions are not in the API response */
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
-import Image from 'next/image';
 import Link from 'next/link';
-import { AlertCircle, ArrowRight, Share2 } from 'lucide-react';
+import { AlertCircle, ArrowRight, Share2, ZoomIn } from 'lucide-react';
 import { getPublicReview } from '@/lib/api';
 import { ApiException, type ReviewGetResponse } from '@/lib/types';
 import { SkeletonBlock } from '@/components/ui/LoadingSpinner';
+import { ImageZoomOverlay } from '@/features/reviews/components/ImageZoomOverlay';
 import { useI18n } from '@/lib/i18n';
 import { formatUserFacingError } from '@/lib/error-utils';
 import { markProductAttributionSource } from '@/lib/product-analytics';
@@ -53,6 +54,9 @@ export default function SharedReviewPage() {
 
   const [review, setReview] = useState<ReviewGetResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [zoomOpen, setZoomOpen] = useState(false);
+  const [failedPhotoUrl, setFailedPhotoUrl] = useState<string | null>(null);
+  const closeZoom = useCallback(() => setZoomOpen(false), []);
   const [error, setError] = useState<{ title: string; body: string } | null>(null);
 
   useEffect(() => {
@@ -121,6 +125,7 @@ export default function SharedReviewPage() {
   }
 
   const result = review.result;
+  const photoUrl = review.photo_url !== failedPhotoUrl ? review.photo_url : null;
 
   return (
     <div className="min-h-screen">
@@ -135,16 +140,29 @@ export default function SharedReviewPage() {
 
         <div className="grid gap-8 lg:grid-cols-[360px_1fr]">
           <div className="overflow-hidden rounded-xl border border-border-subtle bg-raised">
-            {review.photo_url ? (
-              <div className="relative aspect-[4/3]">
-                <Image
-                  src={review.photo_url}
+            {photoUrl ? (
+              <button
+                type="button"
+                aria-label={t('img_zoom_label')}
+                onClick={() => setZoomOpen(true)}
+                className="flex min-h-48 w-full cursor-zoom-in flex-col items-center justify-center"
+              >
+                <img
+                  src={photoUrl}
                   alt={t('review_photo_alt')}
-                  fill
-                  className="object-cover"
-                  unoptimized
+                  className="h-auto max-h-[72vh] w-auto max-w-full object-contain"
+                  onError={() => {
+                    setZoomOpen(false);
+                    setFailedPhotoUrl(photoUrl);
+                  }}
+                  loading="eager"
+                  decoding="async"
                 />
-              </div>
+                <span className="flex min-h-11 items-center gap-2 px-4 text-sm text-ink-muted">
+                  <ZoomIn size={16} aria-hidden="true" />
+                  {t('img_zoom_label')}
+                </span>
+              </button>
             ) : (
               <div className="flex h-80 items-center justify-center text-sm text-ink-subtle">
                 {t('review_no_image')}
@@ -185,6 +203,13 @@ export default function SharedReviewPage() {
           </div>
         </div>
       </div>
+      <ImageZoomOverlay
+        zoomMounted={zoomOpen}
+        zoomOpen={zoomOpen}
+        photoUrl={photoUrl}
+        onClose={closeZoom}
+        t={t}
+      />
     </div>
   );
 }

@@ -16,8 +16,8 @@ import { logClientError } from '@/lib/client-log';
 // Polling only runs while the task WebSocket is down. Each poll counts against the
 // guest per-route limit (60/min), so stay well below it.
 const POLL_INTERVAL = 2000;
-// Polls before a task without a fresh heartbeat or scheduled retry is reported as timed out.
-const POLL_TIMEOUT_COUNT = 30;
+// A slow poll is not evidence of failure. Only the server can expire a task.
+const LONG_WAIT_POLLS = 30;
 const HEARTBEAT_STALE_MS = 3 * 60 * 1000;
 const INITIAL_TASK_LOOKUP_GRACE_MS = 5000;
 const WAIT_NOTES = [
@@ -63,6 +63,7 @@ export default function TaskPage() {
 
   const [task, setTask] = useState<TaskStatusResponse | null>(null);
   const [error, setError] = useState('');
+  const [longWait, setLongWait] = useState(false);
   const pollCount = useRef(0);
   const pageStartedAtRef = useRef(Date.now());
   const transientErrorCountRef = useRef(0);
@@ -93,6 +94,11 @@ export default function TaskPage() {
     transientErrorCountRef.current = 0;
     setTask(nextTask);
     setError('');
+    setLongWait(
+      pollCount.current >= LONG_WAIT_POLLS &&
+      (nextTask.status === 'PENDING' || nextTask.status === 'RUNNING') &&
+      !shouldContinueWaiting(nextTask)
+    );
 
     if (nextTask.status === 'SUCCEEDED') {
       if (nextTask.review_id) finalRef.current = true;
@@ -140,13 +146,6 @@ export default function TaskPage() {
       setError('');
       handleTaskUpdate(data);
 
-      if (finalRef.current) return;
-
-      if (pollCount.current >= POLL_TIMEOUT_COUNT && !shouldContinueWaiting(data)) {
-        reportClientError(new Error('Task polling timed out'), { source: 'task_polling', sampleRate: 1 });
-        setError(translationRef.current('task_timeout_error'));
-        return;
-      }
     } catch (err) {
       if (!isCurrent() || finalRef.current || isAbortError(err)) {
         return;
@@ -198,6 +197,7 @@ export default function TaskPage() {
     wsConnectedRef.current = false;
     taskRef.current = null;
     setTask(null);
+    setLongWait(false);
     setError('');
 
     const connect = async () => {
@@ -395,6 +395,35 @@ export default function TaskPage() {
           </>
         )}
 
+        {!isFinal && !isSuccess && (longWait || error) && (
+          <div className="space-y-3">
+            <p role="status" className="rounded-control border border-border bg-raised px-4 py-3 text-sm leading-6 text-ink-muted">
+              {error || t('task_timeout_error')}
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                if (errorTerminalRef.current) {
+                  window.location.reload();
+                  return;
+                }
+                if (pollRequestControllerRef.current) return;
+                if (timerRef.current) clearTimeout(timerRef.current);
+                void poll();
+              }}
+              className="ui-action-primary min-h-11 px-6 text-sm"
+            >
+              <RotateCcw size={14} aria-hidden="true" />
+              {t('task_check_status')}
+            </button>
+            {userInfo && userInfo.plan !== 'guest' && (
+              <Link href="/account/reviews" className="ui-action-secondary mx-2 min-h-11 px-4 text-sm">
+                {t('review_btn_history_all')}
+              </Link>
+            )}
+          </div>
+        )}
+
         {!isFinal && !error && (
           <section className="rounded-card border border-border-subtle bg-surface/70 p-4 text-left shadow-level-1">
             <div className="mb-4 flex items-center justify-between gap-3">
@@ -431,11 +460,6 @@ export default function TaskPage() {
           </p>
         )}
 
-        {error && (
-          <p role="alert" className="rounded-control border border-rust/25 bg-rust/10 px-4 py-2.5 text-sm text-rust">
-            {error}
-          </p>
-        )}
         {isNotApplicable && (
           <p role="status" className="rounded-control border border-border bg-raised px-4 py-2.5 text-sm text-ink-muted">
             {t('task_not_applicable_no_charge')}
@@ -463,7 +487,7 @@ export default function TaskPage() {
           </Link>
         )}
 
-        {(isFinal || error) && (
+        {isFinal && (
           <div className="flex flex-col gap-2">
             <button
               type="button"

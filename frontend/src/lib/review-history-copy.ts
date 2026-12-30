@@ -27,6 +27,21 @@ export type ReviewHistoryCopy = {
   followUp: string;
   galleryRejected: string;
   invalidDate: string;
+  /** Lead sentences for failures on this page; the stable-code explanation follows. */
+  loadFailed: string;
+  loadMoreFailed: string;
+  saveFailed: string;
+  /** The draft was withdrawn while its save was still running. */
+  saveUnconfirmed: string;
+  createShareFailed: string;
+  revokeShareFailed: string;
+  addGalleryFailed: string;
+  removeGalleryFailed: string;
+  stopAllFailed: string;
+  refreshFailed: string;
+  readbackFailed: string;
+  tryAgain: string;
+  discardDraft: string;
 };
 
 export type ReviewHistoryGrowthCopy = {
@@ -80,6 +95,19 @@ const COPY: Record<ReviewHistoryLocale, LocaleCopy> = {
       followUp: '关联复盘',
       galleryRejected: '长廊审核未通过',
       invalidDate: '请输入有效日期，格式为 yyyy/mm/dd',
+      loadFailed: '历史记录没有加载成功。',
+      loadMoreFailed: '更多记录没有加载成功，已加载的内容仍在。',
+      saveFailed: '标签和备注没有确认保存，草稿仍保留在这里。',
+      saveUnconfirmed: '标签和备注没有确认保存。',
+      createShareFailed: '分享链接没有确认创建。',
+      revokeShareFailed: '分享链接没有确认关闭，请当作仍可访问。',
+      addGalleryFailed: '长廊申请没有确认提交。',
+      removeGalleryFailed: '没有确认移出长廊，请当作仍在展示。',
+      stopAllFailed: '没有确认关闭公开访问，请当作仍可访问。',
+      refreshFailed: '公开状态没有加载成功。',
+      readbackFailed: '操作已提交，但没能读取最新状态。',
+      tryAgain: '请稍后重试。',
+      discardDraft: '当前标签或备注还没保存。放弃草稿并继续吗？',
     },
     growth: {
       label: '近期作品表现',
@@ -122,6 +150,19 @@ const COPY: Record<ReviewHistoryLocale, LocaleCopy> = {
       followUp: 'Linked replay',
       galleryRejected: 'Gallery rejected',
       invalidDate: 'Enter a valid date in yyyy/mm/dd format',
+      loadFailed: 'Your history did not load.',
+      loadMoreFailed: 'More records did not load. The ones already loaded are still here.',
+      saveFailed: 'Your tags and note were not confirmed as saved. The draft is still here.',
+      saveUnconfirmed: 'Your tags and note were not confirmed as saved.',
+      createShareFailed: 'The share link was not confirmed as created.',
+      revokeShareFailed: 'The share link was not confirmed as disabled. Treat it as still accessible.',
+      addGalleryFailed: 'The gallery submission was not confirmed.',
+      removeGalleryFailed: 'Removal from the gallery was not confirmed. Treat the work as still visible.',
+      stopAllFailed: 'Public access was not confirmed as disabled. Treat it as still accessible.',
+      refreshFailed: 'The sharing status did not load.',
+      readbackFailed: 'Your change was submitted, but the latest status could not be read.',
+      tryAgain: 'Please try again.',
+      discardDraft: 'Your tags or note are not saved. Discard the draft and continue?',
     },
     growth: {
       label: 'Recent Work Performance',
@@ -164,6 +205,19 @@ const COPY: Record<ReviewHistoryLocale, LocaleCopy> = {
       followUp: '再分析元',
       galleryRejected: 'ギャラリー審査未通過',
       invalidDate: '有効な日付を yyyy/mm/dd 形式で入力してください',
+      loadFailed: '履歴を読み込めませんでした。',
+      loadMoreFailed: '続きの記録を読み込めませんでした。読み込み済みの内容は残っています。',
+      saveFailed: 'タグとメモの保存を確認できませんでした。下書きは残っています。',
+      saveUnconfirmed: 'タグとメモの保存を確認できませんでした。',
+      createShareFailed: '共有リンクの作成を確認できませんでした。',
+      revokeShareFailed: '共有リンクの無効化を確認できませんでした。まだ閲覧できるものとして扱ってください。',
+      addGalleryFailed: 'ギャラリーへの申請を確認できませんでした。',
+      removeGalleryFailed: 'ギャラリーからの取り下げを確認できませんでした。まだ表示されているものとして扱ってください。',
+      stopAllFailed: '公開の停止を確認できませんでした。まだ閲覧できるものとして扱ってください。',
+      refreshFailed: '公開状態を読み込めませんでした。',
+      readbackFailed: '変更は送信されましたが、最新の状態を取得できませんでした。',
+      tryAgain: 'もう一度お試しください。',
+      discardDraft: 'タグまたはメモが保存されていません。下書きを破棄して続けますか？',
     },
     growth: {
       label: '最近の作品パフォーマンス',

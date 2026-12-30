@@ -16,6 +16,7 @@ import {
 import { evictPhotoPreviewCache } from '@/lib/photo-preview-cache';
 import { evictReviewThumbnailCache } from '@/lib/review-thumbnail-cache';
 import { DeleteConfirmDialog } from '@/components/ui/DeleteConfirmDialog';
+import ActiveTasks from '@/components/ActiveTasks';
 import { useAuth } from '@/lib/auth-context';
 import {
   ImageType,
@@ -89,6 +90,39 @@ type FilterDraft = {
 };
 
 type HistoryView = 'reviews' | 'practice';
+
+type OrganizationPayload = { tags: string[]; note: string };
+
+type VisibilityAction = 'refresh' | 'createShare' | 'revokeShare' | 'addGallery' | 'removeGallery' | 'stopAll';
+
+/** Keeps the cause rather than its text, so the message follows the current language. */
+type VisibilityFailure = { action: VisibilityAction; cause: unknown; submitted?: boolean };
+
+/** Progress and failures belong to one critique, never to whichever one is selected now. */
+type ReviewActivity = {
+  organizationBusy?: boolean;
+  organizationStatus?: string;
+  organizationError?: { cause: unknown } | null;
+  /** Submitted tags and note without a confirmed save. Held in memory for this session only. */
+  unsaved?: OrganizationPayload | null;
+  visibility?: ReviewVisibilityResponse | null;
+  visibilityBusy?: boolean;
+  visibilityStatus?: string;
+  visibilityError?: VisibilityFailure | null;
+};
+
+const IDLE_ACTIVITY: ReviewActivity = {};
+
+function visibilityReached(action: VisibilityAction, visibility: ReviewVisibilityResponse): boolean {
+  switch (action) {
+    case 'createShare': return visibility.share_enabled;
+    case 'revokeShare': return !visibility.share_enabled;
+    case 'addGallery': return visibility.gallery_visible;
+    case 'removeGallery': return !visibility.gallery_visible;
+    case 'stopAll': return !visibility.share_enabled && !visibility.gallery_visible;
+    default: return true;
+  }
+}
 
 type PracticeFilters = {
   lifecycle: PracticeLifecycle | 'all';
@@ -219,7 +253,9 @@ function ReviewHistorySession() {
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState('');
+  const [listError, setListError] = useState<{ cause: unknown } | null>(null);
+  const [loadMoreError, setLoadMoreError] = useState<{ cause: unknown } | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
   const [hasMore, setHasMore] = useState(false);
   const [draftFilters, setDraftFilters] = useState<FilterDraft>(EMPTY_FILTERS);
   const [appliedFilters, setAppliedFilters] = useState<FilterDraft>(EMPTY_FILTERS);
@@ -230,6 +266,8 @@ function ReviewHistorySession() {
   const [practiceLoading, setPracticeLoading] = useState(true);
   const [practiceLoadingMore, setPracticeLoadingMore] = useState(false);
   const [practiceError, setPracticeError] = useState('');
+  const [practiceMoreError, setPracticeMoreError] = useState('');
+  const [lifecycleError, setLifecycleError] = useState<{ sessionId: string; lifecycle: PracticeLifecycle; message: string } | null>(null);
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [summaryError, setSummaryError] = useState('');
   const [practiceFilters, setPracticeFilters] = useState<PracticeFilters>(EMPTY_PRACTICE_FILTERS);
@@ -246,11 +284,7 @@ function ReviewHistorySession() {
   const [selectedError, setSelectedError] = useState('');
   const [lifecycleBusyId, setLifecycleBusyId] = useState<string | null>(null);
   const [selectedReviewId, setSelectedReviewId] = useState<string | null>(null);
-  const [reviewVisibility, setReviewVisibility] = useState<ReviewVisibilityResponse | null>(null);
-  const [organizationBusy, setOrganizationBusy] = useState(false);
-  const [organizationStatus, setOrganizationStatus] = useState('');
-  const [visibilityBusy, setVisibilityBusy] = useState(false);
-  const [visibilityStatus, setVisibilityStatus] = useState('');
+  const [activity, setActivity] = useState<Record<string, ReviewActivity>>({});
   const [galleryConfirmReviewId, setGalleryConfirmReviewId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ReviewHistoryItem | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
@@ -263,9 +297,21 @@ function ReviewHistorySession() {
   const practiceDetailRequestRef = useRef(0);
   const legacyRequestRef = useRef(0);
   const legacyAbortRef = useRef<AbortController | null>(null);
-  const selectedReviewIdRef = useRef<string | null>(null);
   const reviewListAbortRef = useRef<AbortController | null>(null);
   const reviewPageBusyRef = useRef(false);
+  const reviewListLoadingRef = useRef(false);
+  // Aborted when the page or its owner goes away; list reloads leave it alone so
+  // a write that already left the browser can still report its result.
+  const sessionAbortRef = useRef<AbortController | null>(null);
+  const writeLocksRef = useRef(new Map<string, 'save' | 'visibility'>());
+  const visibilitySequenceRef = useRef(new Map<string, number>());
+  // Critiques whose last visibility change may or may not have reached the server.
+  const uncertainVisibilityRef = useRef(new Set<string>());
+  const withdrawnSavesRef = useRef(new Set<string>());
+  const practiceLoadingRef = useRef(false);
+  const draftDirtyRef = useRef(false);
+  const ensureTokenRef = useRef(ensureToken);
+  ensureTokenRef.current = ensureToken;
 
   const createdFromInvalid = isInvalidCompletedDate(draftFilters.createdFrom);
   const createdToInvalid = isInvalidCompletedDate(draftFilters.createdTo);
@@ -340,21 +386,63 @@ function ReviewHistorySession() {
     },
   }), [t]);
 
+  const activeReviewId = selectedReview?.review_id ?? null;
+  const currentViewRef = useRef({ view, activeReviewId });
+  currentViewRef.current = { view, activeReviewId };
+  const selectedActivity = (activeReviewId && activity[activeReviewId]) || IDLE_ACTIVITY;
+  const selectedBusy = Boolean(selectedActivity.organizationBusy || selectedActivity.visibilityBusy);
+  const describeFailure = (lead: string, cause: unknown) => `${lead} ${formatUserFacingError(t, cause, copy.tryAgain)}`;
+  const visibilityFailure = selectedActivity.visibilityError;
+  const visibilityFailureLeads: Record<VisibilityAction, string> = {
+    refresh: copy.refreshFailed,
+    createShare: copy.createShareFailed,
+    revokeShare: copy.revokeShareFailed,
+    addGallery: copy.addGalleryFailed,
+    removeGallery: copy.removeGalleryFailed,
+    stopAll: copy.stopAllFailed,
+  };
+
+  const patchActivity = useCallback((reviewId: string, patch: ReviewActivity) => {
+    setActivity((prev) => ({ ...prev, [reviewId]: { ...prev[reviewId], ...patch } }));
+  }, []);
+
+  const patchReview = useCallback((reviewId: string, patch: Partial<ReviewHistoryItem>) => {
+    setItems((prev) => prev.map((item) => (item.review_id === reviewId ? { ...item, ...patch } : item)));
+  }, []);
+
+  const applyVisibility = useCallback((reviewId: string, visibility: ReviewVisibilityResponse) => {
+    patchActivity(reviewId, { visibility });
+    patchReview(reviewId, {
+      gallery_visible: visibility.gallery_visible,
+      gallery_audit_status: visibility.gallery_audit_status,
+      gallery_added_at: visibility.gallery_added_at,
+      is_shared: visibility.share_enabled,
+    });
+  }, [patchActivity, patchReview]);
+
   useEffect(() => {
-    selectedReviewIdRef.current = selectedReview?.review_id ?? null;
-  }, [selectedReview?.review_id]);
+    const controller = new AbortController();
+    const locks = writeLocksRef.current;
+    sessionAbortRef.current = controller;
+    return () => {
+      controller.abort();
+      locks.clear();
+    };
+  }, []);
 
   const fetchPage = useCallback(
-    async (nextCursor?: string, activeFilters: FilterDraft = appliedFilters, signal?: AbortSignal) => {
+    async (nextCursor: string | undefined, activeFilters: FilterDraft, signal: AbortSignal) => {
+      const setFailure = nextCursor ? setLoadMoreError : setListError;
+      setFailure(null);
       try {
-        const token = await ensureToken();
-        if (signal?.aborted) return;
+        const token = await ensureTokenRef.current();
+        if (signal.aborted) return;
         const data = await getOrganizedMyReviews(token, {
           ...toQuery(activeFilters),
           cursor: nextCursor,
         }, signal);
 
-        if (signal?.aborted) return;
+        if (signal.aborted) return;
         if (nextCursor) {
           setItems((prev) => [...prev, ...data.items]);
         } else {
@@ -363,13 +451,12 @@ function ReviewHistorySession() {
 
         setCursor(data.next_cursor);
         setHasMore(data.next_cursor !== null);
-        setError('');
       } catch (err) {
-        if (isAbortError(err) || signal?.aborted) return;
-        setError(formatUserFacingError(t, err, t('reviews_err_fetch')));
+        if (isAbortError(err) || signal.aborted) return;
+        setFailure({ cause: err });
       }
     },
-    [appliedFilters, ensureToken, t]
+    []
   );
 
   const fetchPracticeSummary = useCallback(
@@ -414,9 +501,12 @@ function ReviewHistorySession() {
         setPracticeCursor(sessionData.next_cursor);
         setPracticeHasMore(sessionData.next_cursor !== null);
         setPracticeError('');
+        setPracticeMoreError('');
       } catch (err) {
         if (isAbortError(err) || !isFreshPracticeRequest(requestId, practiceListRequestRef.current, signal)) return;
-        setPracticeError(formatUserFacingError(t, err, t('practice_err_fetch')));
+        const message = formatUserFacingError(t, err, t('practice_err_fetch'));
+        if (nextCursor) setPracticeMoreError(message);
+        else setPracticeError(message);
       }
     },
     [ensureToken, focusedSessionId, practiceFilters, t]
@@ -452,11 +542,9 @@ function ReviewHistorySession() {
     const controller = new AbortController();
     reviewListAbortRef.current = controller;
     reviewPageBusyRef.current = false;
+    reviewListLoadingRef.current = true;
     setLoadingMore(false);
-    setOrganizationBusy(false);
-    setVisibilityBusy(false);
-    setOrganizationStatus('');
-    setVisibilityStatus('');
+    setLoadMoreError(null);
     setGalleryConfirmReviewId(null);
     setDeleteTarget(null);
     setDeleteBusy(false);
@@ -465,13 +553,19 @@ function ReviewHistorySession() {
     setItems([]);
     setCursor(null);
     setHasMore(false);
-    setError('');
     setLoading(true);
     fetchPage(undefined, appliedFilters, controller.signal).finally(() => {
-      if (!controller.signal.aborted) setLoading(false);
+      if (controller.signal.aborted) return;
+      reviewListLoadingRef.current = false;
+      setLoading(false);
     });
-    return () => controller.abort();
-  }, [fetchPage, appliedFilters, userInfo?.access_token, view]);
+    return () => {
+      controller.abort();
+      reviewListLoadingRef.current = false;
+    };
+    // A renewed token or a language change keeps the same records, so neither may
+    // clear the list and the draft with it. A new owner remounts this component.
+  }, [fetchPage, appliedFilters, reloadKey, view]);
 
   useEffect(() => {
     const nextView = searchParams.get('view') === 'practice' ? 'practice' : 'reviews';
@@ -491,52 +585,95 @@ function ReviewHistorySession() {
     }
   }, [items, selectedReviewId, view]);
 
-  useEffect(() => {
-    if (view !== 'reviews' || !selectedReview) {
-      setReviewVisibility(null);
-      return;
-    }
-    const controller = new AbortController();
-    setVisibilityBusy(true);
-    ensureToken()
-      .then((token) => getReviewVisibility(selectedReview.review_id, token, controller.signal))
-      .then((visibility) => {
-        if (!controller.signal.aborted) setReviewVisibility(visibility);
-      })
-      .catch((err) => {
-        if (!isAbortError(err) && !controller.signal.aborted) {
-          setError(formatUserFacingError(t, err, t('reviews_err_fetch')));
-        }
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setVisibilityBusy(false);
+  const loadVisibility = useCallback(async (reviewId: string, options: { signal?: AbortSignal; manual?: boolean } = {}): Promise<ReviewVisibilityResponse | undefined> => {
+    const session = sessionAbortRef.current?.signal;
+    // A write in progress publishes the visibility it produced when it finishes.
+    if (!session || session.aborted || writeLocksRef.current.has(reviewId)) return;
+    const sequence = (visibilitySequenceRef.current.get(reviewId) ?? 0) + 1;
+    visibilitySequenceRef.current.set(reviewId, sequence);
+    const isCurrent = () => !session.aborted && visibilitySequenceRef.current.get(reviewId) === sequence;
+    setActivity((prev) => {
+      const entry = prev[reviewId];
+      // Until a read succeeds, the last failed change stays on screen.
+      const keepError = entry?.visibilityError && entry.visibilityError.action !== 'refresh';
+      return {
+        ...prev,
+        [reviewId]: { ...entry, visibilityBusy: true, visibilityError: keepError ? entry.visibilityError : null },
+      };
+    });
+    try {
+      const token = await ensureTokenRef.current();
+      if (!isCurrent() || options.signal?.aborted) return;
+      const visibility = await getReviewVisibility(reviewId, token, options.signal);
+      if (!isCurrent() || options.signal?.aborted) return;
+      applyVisibility(reviewId, visibility);
+      setActivity((prev) => {
+        const failure = prev[reviewId]?.visibilityError;
+        if (!failure || (!options.manual && !visibilityReached(failure.action, visibility))) return prev;
+        return { ...prev, [reviewId]: { ...prev[reviewId], visibilityError: null } };
       });
+      return visibility;
+    } catch (err) {
+      if (!isCurrent() || options.signal?.aborted || isAbortError(err)) return;
+      setActivity((prev) => ({
+        ...prev,
+        [reviewId]: { ...prev[reviewId], visibilityError: prev[reviewId]?.visibilityError ?? { action: 'refresh', cause: err } },
+      }));
+    } finally {
+      if (isCurrent()) patchActivity(reviewId, { visibilityBusy: false });
+    }
+  }, [applyVisibility, patchActivity]);
+
+  useEffect(() => {
+    if (view !== 'reviews' || !activeReviewId) return;
+    const controller = new AbortController();
+    void loadVisibility(activeReviewId, { signal: controller.signal });
     return () => controller.abort();
-  }, [ensureToken, selectedReview, t, view]);
+  }, [activeReviewId, loadVisibility, view]);
+
+  const practiceFetchersRef = useRef({ list: fetchPracticePage, summary: fetchPracticeSummary });
+  practiceFetchersRef.current = { list: fetchPracticePage, summary: fetchPracticeSummary };
+
+  /** Replaces any list request with one for the current filters and settles the loading state it took over. */
+  const startPracticeList = useCallback((reset: boolean) => {
+    practiceListAbortRef.current?.abort();
+    const controller = new AbortController();
+    practiceListAbortRef.current = controller;
+    setPracticeLoadingMore(false);
+    if (reset) {
+      practiceLoadingRef.current = true;
+      setPracticeLoading(true);
+    }
+    void practiceFetchersRef.current.list({ signal: controller.signal, reset }).finally(() => {
+      if (controller.signal.aborted) return;
+      practiceLoadingRef.current = false;
+      setPracticeLoading(false);
+    });
+  }, []);
+
+  const startPracticeSummary = useCallback(() => {
+    practiceSummaryAbortRef.current?.abort();
+    const controller = new AbortController();
+    practiceSummaryAbortRef.current = controller;
+    void practiceFetchersRef.current.summary(controller.signal);
+  }, []);
 
   useEffect(() => {
     if (view !== 'practice') return;
-    practiceListAbortRef.current?.abort();
-    practiceSummaryAbortRef.current?.abort();
-    const controller = new AbortController();
-    const summaryController = new AbortController();
-    practiceListAbortRef.current = controller;
-    practiceSummaryAbortRef.current = summaryController;
     setPracticeItems([]);
     setPracticeCursor(null);
     setPracticeHasMore(false);
     setPracticeError('');
-    setPracticeLoadingMore(false);
-    setPracticeLoading(true);
-    fetchPracticePage({ signal: controller.signal, reset: true }).finally(() => {
-      if (!controller.signal.aborted && practiceListAbortRef.current === controller) setPracticeLoading(false);
-    });
-    fetchPracticeSummary(summaryController.signal);
+    setPracticeMoreError('');
+    setLifecycleError(null);
+    startPracticeList(true);
+    startPracticeSummary();
     return () => {
-      controller.abort();
-      summaryController.abort();
+      // A lifecycle change may have replaced the requests started here.
+      practiceListAbortRef.current?.abort();
+      practiceSummaryAbortRef.current?.abort();
     };
-  }, [fetchPracticePage, fetchPracticeSummary, userInfo?.access_token, view]);
+  }, [fetchPracticePage, fetchPracticeSummary, startPracticeList, startPracticeSummary, userInfo?.access_token, view]);
 
   useEffect(() => {
     if (view !== 'practice') return;
@@ -597,7 +734,43 @@ function ReviewHistorySession() {
     }
   };
 
+  const handleDraftDirtyChange = useCallback((dirty: boolean) => {
+    draftDirtyRef.current = dirty;
+  }, []);
+
+  const handleDiscardDraft = () => {
+    // A submitted save may still fail after the user moves on; keep its text until it settles.
+    if (!activeReviewId || writeLocksRef.current.get(activeReviewId) === 'save') return;
+    patchActivity(activeReviewId, { unsaved: null, organizationError: null });
+  };
+
+  const handleWithdrawDraft = () => {
+    if (!activeReviewId) return;
+    // While the save runs its outcome is still needed; drop the text once it settles.
+    if (writeLocksRef.current.get(activeReviewId) === 'save') withdrawnSavesRef.current.add(activeReviewId);
+    else handleDiscardDraft();
+  };
+
+  const confirmLeaveDraft = () => {
+    if (!draftDirtyRef.current) return true;
+    if (!window.confirm(copy.discardDraft)) return false;
+    handleDiscardDraft();
+    return true;
+  };
+
+  const handleSelectReview = (reviewId: string) => {
+    if (activeReviewId && !writeLocksRef.current.has(activeReviewId)) {
+      patchActivity(activeReviewId, {
+        organizationStatus: '',
+        visibilityStatus: '',
+        ...(selectedActivity.unsaved ? {} : { organizationError: null }),
+      });
+    }
+    setSelectedReviewId(reviewId);
+  };
+
   const handleViewChange = (nextView: HistoryView) => {
+    if (nextView === view || !confirmLeaveDraft()) return;
     setView(nextView);
     const params = new URLSearchParams(searchParams.toString());
     if (nextView === 'reviews') {
@@ -609,56 +782,24 @@ function ReviewHistorySession() {
     router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
   };
 
-  const patchSelectedReview = (reviewId: string, patch: Partial<ReviewHistoryItem>) => {
-    setItems((prev) => prev.map((item) => (item.review_id === reviewId ? { ...item, ...patch } : item)));
+  // A list requested before a write finished may carry the old values.
+  const reloadListIfLoading = () => {
+    if (reviewListLoadingRef.current) setReloadKey((key) => key + 1);
   };
 
-  const patchReviewVisibility = (reviewId: string, visibility: ReviewVisibilityResponse) => {
-    if (selectedReviewIdRef.current === reviewId) {
-      setReviewVisibility(visibility);
-    }
-    patchSelectedReview(reviewId, {
-      gallery_visible: visibility.gallery_visible,
-      gallery_audit_status: visibility.gallery_audit_status,
-      gallery_added_at: visibility.gallery_added_at,
-      is_shared: visibility.share_enabled,
-    });
-  };
-
-  const refreshSelectedVisibility = async () => {
-    const signal = reviewListAbortRef.current?.signal;
-    if (!signal || signal.aborted) return;
-    if (!selectedReview || visibilityBusy || organizationBusy) return;
-    const reviewId = selectedReview.review_id;
-    setVisibilityBusy(true);
-    setVisibilityStatus('');
+  const handleSaveOrganization = async (payload: OrganizationPayload) => {
+    const signal = sessionAbortRef.current?.signal;
+    const reviewId = activeReviewId;
+    if (!signal || signal.aborted || !reviewId || writeLocksRef.current.has(reviewId)) return;
+    writeLocksRef.current.set(reviewId, 'save');
+    withdrawnSavesRef.current.delete(reviewId);
+    patchActivity(reviewId, { organizationBusy: true, organizationStatus: '', organizationError: null, unsaved: payload });
     try {
-      const token = await ensureToken();
-      if (signal.aborted) return;
-      const visibility = await getReviewVisibility(reviewId, token);
-      if (signal.aborted) return;
-      patchReviewVisibility(reviewId, visibility);
-    } catch (err) {
-      if (signal.aborted || isAbortError(err)) return;
-      setError(formatUserFacingError(t, err, t('reviews_err_fetch')));
-    } finally {
-      if (!signal.aborted) setVisibilityBusy(false);
-    }
-  };
-
-  const handleSaveOrganization = async (payload: { tags: string[]; note: string }) => {
-    const signal = reviewListAbortRef.current?.signal;
-    if (!signal || signal.aborted) return;
-    if (!selectedReview || visibilityBusy || organizationBusy) return;
-    const reviewId = selectedReview.review_id;
-    setOrganizationBusy(true);
-    setOrganizationStatus('');
-    try {
-      const token = await ensureToken();
+      const token = await ensureTokenRef.current();
       if (signal.aborted) return;
       const meta = await updateOrganizedReviewMeta(reviewId, payload, token);
       if (signal.aborted) return;
-      patchSelectedReview(reviewId, {
+      patchReview(reviewId, {
         tags: meta.tags,
         note: meta.note,
         favorite: meta.favorite,
@@ -666,148 +807,154 @@ function ReviewHistorySession() {
         gallery_audit_status: meta.gallery_audit_status,
         gallery_added_at: meta.gallery_added_at,
       });
-      setOrganizationStatus('saved');
+      patchActivity(reviewId, { organizationStatus: 'saved', unsaved: null });
+      reloadListIfLoading();
     } catch (err) {
-      if (signal.aborted || isAbortError(err)) return;
-      setError(formatUserFacingError(t, err, t('reviews_err_fetch')));
-    } finally {
-      if (!signal.aborted) setOrganizationBusy(false);
-    }
-  };
-
-  const handleCreateShare = async () => {
-    const signal = reviewListAbortRef.current?.signal;
-    if (!signal || signal.aborted) return;
-    if (!selectedReview || visibilityBusy || organizationBusy) return;
-    const reviewId = selectedReview.review_id;
-    setVisibilityBusy(true);
-    setVisibilityStatus('');
-    try {
-      const token = await ensureToken();
       if (signal.aborted) return;
-      await createOrganizedReviewShare(reviewId, token);
-      if (signal.aborted) return;
-      const visibility = await getReviewVisibility(reviewId, token);
-      if (signal.aborted) return;
-      patchReviewVisibility(reviewId, visibility);
-    } catch (err) {
-      if (signal.aborted || isAbortError(err)) return;
-      setError(formatUserFacingError(t, err, t('reviews_err_fetch')));
-    } finally {
-      if (!signal.aborted) setVisibilityBusy(false);
-    }
-  };
-
-  const handleRevokeShare = async () => {
-    const signal = reviewListAbortRef.current?.signal;
-    if (!signal || signal.aborted) return;
-    if (!selectedReview || visibilityBusy || organizationBusy) return;
-    const reviewId = selectedReview.review_id;
-    setVisibilityBusy(true);
-    setVisibilityStatus('');
-    try {
-      const token = await ensureToken();
-      if (signal.aborted) return;
-      const visibility = await revokeReviewShare(reviewId, token);
-      if (signal.aborted) return;
-      patchReviewVisibility(reviewId, visibility);
-    } catch (err) {
-      if (signal.aborted || isAbortError(err)) return;
-      setError(formatUserFacingError(t, err, t('reviews_err_fetch')));
-    } finally {
-      if (!signal.aborted) setVisibilityBusy(false);
-    }
-  };
-
-  const handleRemoveGallery = async () => {
-    const signal = reviewListAbortRef.current?.signal;
-    if (!signal || signal.aborted) return;
-    if (!selectedReview || visibilityBusy || organizationBusy) return;
-    const reviewId = selectedReview.review_id;
-    setVisibilityBusy(true);
-    setVisibilityStatus(galleryActionCopy.pendingRemove);
-    try {
-      const token = await ensureToken();
-      if (signal.aborted) return;
-      const meta = await updateOrganizedReviewMeta(reviewId, { gallery_visible: false }, token);
-      if (signal.aborted) return;
-      patchSelectedReview(reviewId, {
-        favorite: meta.favorite,
-        gallery_visible: meta.gallery_visible,
-        gallery_audit_status: meta.gallery_audit_status,
-        gallery_added_at: meta.gallery_added_at,
+      patchActivity(reviewId, {
+        organizationError: { cause: err },
+        ...(withdrawnSavesRef.current.has(reviewId) ? { unsaved: null } : {}),
       });
-      const visibility = await getReviewVisibility(reviewId, token);
-      if (signal.aborted) return;
-      patchReviewVisibility(reviewId, visibility);
-      setVisibilityStatus(galleryActionCopy.doneRemove);
-    } catch (err) {
-      if (signal.aborted || isAbortError(err)) return;
-      setVisibilityStatus('');
-      setError(formatUserFacingError(t, err, t('reviews_err_fetch')));
     } finally {
-      if (!signal.aborted) setVisibilityBusy(false);
-    }
-  };
-
-  const handleAddGallery = async (reviewId: string) => {
-    const signal = reviewListAbortRef.current?.signal;
-    if (!signal || signal.aborted) return;
-    if (visibilityBusy || organizationBusy) return;
-    setGalleryConfirmReviewId(null);
-    setVisibilityBusy(true);
-    setVisibilityStatus(galleryActionCopy.pendingAdd);
-    try {
-      const token = await ensureToken();
-      if (signal.aborted) return;
-      const meta = await updateOrganizedReviewMeta(reviewId, { gallery_visible: true }, token);
-      if (signal.aborted) return;
-      patchSelectedReview(reviewId, {
-        favorite: meta.favorite,
-        gallery_visible: meta.gallery_visible,
-        gallery_audit_status: meta.gallery_audit_status,
-        gallery_added_at: meta.gallery_added_at,
-      });
-      if (!meta.gallery_visible) {
-        setVisibilityStatus(galleryActionCopy.doneRemove);
-      } else if (meta.gallery_audit_status === 'approved') {
-        setVisibilityStatus(galleryActionCopy.doneApproved);
-      } else if (meta.gallery_audit_status === 'rejected') {
-        setVisibilityStatus(meta.gallery_rejected_reason || galleryActionCopy.doneRejected);
-      } else {
-        setVisibilityStatus(galleryActionCopy.donePending);
+      if (!signal.aborted) {
+        writeLocksRef.current.delete(reviewId);
+        patchActivity(reviewId, { organizationBusy: false });
       }
-      const visibility = await getReviewVisibility(reviewId, token);
-      if (signal.aborted) return;
-      patchReviewVisibility(reviewId, visibility);
-    } catch (err) {
-      if (signal.aborted || isAbortError(err)) return;
-      setVisibilityStatus('');
-      setError(formatUserFacingError(t, err, t('reviews_err_fetch')));
-    } finally {
-      if (!signal.aborted) setVisibilityBusy(false);
     }
   };
 
-  const handleStopAllPublic = async () => {
-    const signal = reviewListAbortRef.current?.signal;
-    if (!signal || signal.aborted) return;
-    if (!selectedReview || visibilityBusy || organizationBusy) return;
-    const reviewId = selectedReview.review_id;
-    setVisibilityBusy(true);
-    setVisibilityStatus('');
+  const galleryResultStatus = (result: Pick<ReviewVisibilityResponse, 'gallery_visible' | 'gallery_audit_status' | 'gallery_rejected_reason'>) => {
+    if (!result.gallery_visible) return galleryActionCopy.doneRemove;
+    if (result.gallery_audit_status === 'approved') return galleryActionCopy.doneApproved;
+    if (result.gallery_audit_status === 'rejected') return result.gallery_rejected_reason || galleryActionCopy.doneRejected;
+    return galleryActionCopy.donePending;
+  };
+
+  const runVisibilityAction = async (reviewId: string, action: Exclude<VisibilityAction, 'refresh'>) => {
+    const signal = sessionAbortRef.current?.signal;
+    if (!signal || signal.aborted || writeLocksRef.current.has(reviewId)) return;
+    writeLocksRef.current.set(reviewId, 'visibility');
+    // Outdates any status read that started before this change.
+    visibilitySequenceRef.current.set(reviewId, (visibilitySequenceRef.current.get(reviewId) ?? 0) + 1);
+    let pendingStatus = '';
+    if (action === 'addGallery') pendingStatus = galleryActionCopy.pendingAdd;
+    if (action === 'removeGallery') pendingStatus = galleryActionCopy.pendingRemove;
+    patchActivity(reviewId, { visibilityBusy: true, visibilityError: null, visibilityStatus: pendingStatus });
+    const isGalleryAction = action === 'addGallery' || action === 'removeGallery';
+    const finish = (visibility: ReviewVisibilityResponse) => {
+      uncertainVisibilityRef.current.delete(reviewId);
+      applyVisibility(reviewId, visibility);
+      patchActivity(reviewId, { visibilityStatus: isGalleryAction ? galleryResultStatus(visibility) : '' });
+      reloadListIfLoading();
+    };
+    let sent = false;
+    let submitted = false;
     try {
-      const token = await ensureToken();
+      const token = await ensureTokenRef.current();
       if (signal.aborted) return;
-      const visibility = await disableReviewPublicVisibility(reviewId, token);
+      if (uncertainVisibilityRef.current.has(reviewId)) {
+        // An earlier change lost its response; never repeat one that already took effect.
+        const latest = await getReviewVisibility(reviewId, token);
+        if (signal.aborted) return;
+        if (visibilityReached(action, latest)) {
+          finish(latest);
+          return;
+        }
+        applyVisibility(reviewId, latest);
+      }
+      sent = true;
+      let visibility: ReviewVisibilityResponse;
+      if (action === 'revokeShare') {
+        visibility = await revokeReviewShare(reviewId, token);
+      } else if (action === 'stopAll') {
+        visibility = await disableReviewPublicVisibility(reviewId, token);
+      } else {
+        if (action === 'createShare') {
+          await createOrganizedReviewShare(reviewId, token);
+          if (signal.aborted) return;
+          patchReview(reviewId, { is_shared: true });
+        } else {
+          const meta = action === 'addGallery'
+            ? await updateOrganizedReviewMeta(reviewId, { gallery_visible: true }, token)
+            : await updateOrganizedReviewMeta(reviewId, { gallery_visible: false }, token);
+          if (signal.aborted) return;
+          patchReview(reviewId, {
+            favorite: meta.favorite,
+            gallery_visible: meta.gallery_visible,
+            gallery_audit_status: meta.gallery_audit_status,
+            gallery_added_at: meta.gallery_added_at,
+          });
+          patchActivity(reviewId, { visibilityStatus: galleryResultStatus(meta) });
+        }
+        submitted = true;
+        visibility = await getReviewVisibility(reviewId, token);
+      }
       if (signal.aborted) return;
-      patchReviewVisibility(reviewId, visibility);
+      finish(visibility);
     } catch (err) {
-      if (signal.aborted || isAbortError(err)) return;
-      setError(formatUserFacingError(t, err, t('reviews_err_fetch')));
+      if (signal.aborted) return;
+      if (submitted) {
+        // The change went through, so the earlier status is known to be wrong.
+        uncertainVisibilityRef.current.delete(reviewId);
+        patchActivity(reviewId, { visibility: null, visibilityError: { action: 'refresh', cause: err, submitted: true } });
+        reloadListIfLoading();
+      } else {
+        let latest: ReviewVisibilityResponse | null = null;
+        if (sent) {
+          // The change may have taken effect without a response. Ask before reporting a failure.
+          uncertainVisibilityRef.current.add(reviewId);
+          try {
+            latest = await getReviewVisibility(reviewId, await ensureTokenRef.current());
+          } catch {
+            // Still unknown; the panel offers no change until the status loads.
+          }
+          if (signal.aborted) return;
+        }
+        if (latest && visibilityReached(action, latest)) {
+          finish(latest);
+          return;
+        }
+        if (latest) applyVisibility(reviewId, latest);
+        else if (uncertainVisibilityRef.current.has(reviewId)) patchActivity(reviewId, { visibility: null });
+        patchActivity(reviewId, { visibilityStatus: '', visibilityError: { action, cause: err } });
+      }
     } finally {
-      if (!signal.aborted) setVisibilityBusy(false);
+      if (!signal.aborted) {
+        writeLocksRef.current.delete(reviewId);
+        patchActivity(reviewId, { visibilityBusy: false });
+      }
     }
+  };
+
+  const runSelectedVisibilityAction = async (action: VisibilityAction) => {
+    if (!activeReviewId || selectedBusy) return;
+    if (action === 'refresh') {
+      patchActivity(activeReviewId, { visibilityStatus: '' });
+      await loadVisibility(activeReviewId, { manual: true });
+    } else {
+      await runVisibilityAction(activeReviewId, action);
+    }
+  };
+
+  const retryVisibilityAction = async (action: VisibilityAction) => {
+    if (!activeReviewId || selectedBusy) return;
+    if (action !== 'addGallery' && action !== 'createShare') {
+      await runSelectedVisibilityAction(action);
+      return;
+    }
+    // Making work public again needs a fresh decision, so a retry only checks the status.
+    const reviewId = activeReviewId;
+    const latest = await loadVisibility(reviewId, { manual: true });
+    const current = currentViewRef.current;
+    if (action === 'addGallery' && latest && !latest.gallery_visible
+      && current.view === 'reviews' && current.activeReviewId === reviewId) {
+      setGalleryConfirmReviewId(reviewId);
+    }
+  };
+
+  const handleAddGallery = (reviewId: string) => {
+    setGalleryConfirmReviewId(null);
+    void runVisibilityAction(reviewId, 'addGallery');
   };
 
   const handleConfirmDeleteReview = async () => {
@@ -825,10 +972,7 @@ function ReviewHistorySession() {
       void evictPhotoPreviewCache(target.photo_id);
       if (signal.aborted) return;
       setItems((prev) => prev.filter((entry) => entry.review_id !== target.review_id));
-      if (selectedReviewIdRef.current === target.review_id) {
-        setReviewVisibility(null);
-        setSelectedReviewId(null);
-      }
+      setSelectedReviewId((current) => (current === target.review_id ? null : current));
       setDeleteTarget(null);
       setDeleteFeedback(t('delete_review_done'));
     } catch (err) {
@@ -849,14 +993,7 @@ function ReviewHistorySession() {
     if (!controller.signal.aborted && practiceListAbortRef.current === controller) setPracticeLoadingMore(false);
   };
 
-  const handlePracticeRetry = async () => {
-    practiceListAbortRef.current?.abort();
-    const controller = new AbortController();
-    practiceListAbortRef.current = controller;
-    setPracticeLoading(true);
-    await fetchPracticePage({ signal: controller.signal, reset: true });
-    if (!controller.signal.aborted && practiceListAbortRef.current === controller) setPracticeLoading(false);
-  };
+  const handlePracticeRetry = () => startPracticeList(true);
 
   const handleLegacyRetry = async () => {
     legacyAbortRef.current?.abort();
@@ -882,12 +1019,7 @@ function ReviewHistorySession() {
     if (!controller.signal.aborted && legacyAbortRef.current === controller) setLegacyLoadingMore(false);
   };
 
-  const handleSummaryRetry = async () => {
-    practiceSummaryAbortRef.current?.abort();
-    const controller = new AbortController();
-    practiceSummaryAbortRef.current = controller;
-    await fetchPracticeSummary(controller.signal);
-  };
+  const handleSummaryRetry = startPracticeSummary;
 
   const handleDetailRetry = () => {
     setSelectedSessionId((current) => (current ? `${current}` : current));
@@ -914,38 +1046,39 @@ function ReviewHistorySession() {
   };
 
   const handleApplyFilters = () => {
+    // Unchanged filters load nothing, so the draft is not at stake.
+    if (draftFilters === appliedFilters || !confirmLeaveDraft()) return;
     setAppliedFilters(draftFilters);
   };
 
   const handleResetFilters = () => {
+    if (appliedFilters !== EMPTY_FILTERS && !confirmLeaveDraft()) return;
     setDraftFilters(EMPTY_FILTERS);
     setAppliedFilters(EMPTY_FILTERS);
   };
 
   const handleLifecycle = async (sessionId: string, lifecycle: PracticeLifecycle) => {
+    const signal = sessionAbortRef.current?.signal;
+    if (!signal || signal.aborted || lifecycleBusyId) return;
     setLifecycleBusyId(sessionId);
+    setLifecycleError(null);
     try {
-      const token = await ensureToken();
+      const token = await ensureTokenRef.current();
+      if (signal.aborted) return;
       const session = await updatePracticeSession(sessionId, { lifecycle }, token);
-      setSelectedSession(session);
-      practiceListAbortRef.current?.abort();
-      practiceSummaryAbortRef.current?.abort();
-      const listController = new AbortController();
-      const summaryController = new AbortController();
-      practiceListAbortRef.current = listController;
-      practiceSummaryAbortRef.current = summaryController;
-      setPracticeLoading(true);
-      await Promise.all([
-        fetchPracticePage({ signal: listController.signal, reset: false }),
-        fetchPracticeSummary(summaryController.signal),
-      ]);
-      if (!listController.signal.aborted && practiceListAbortRef.current === listController) setPracticeLoading(false);
-      setPracticeError('');
+      if (signal.aborted) return;
+      setSelectedSession((current) => (current?.session_id === sessionId ? session : current));
+      setPracticeItems((prev) => prev.map((item) => (item.session_id === sessionId ? { ...item, lifecycle: session.lifecycle } : item)));
+      if (currentViewRef.current.view === 'practice') {
+        // Filters may have changed meanwhile; take over a first load that is still running.
+        startPracticeList(practiceLoadingRef.current);
+        startPracticeSummary();
+      }
     } catch (err) {
-      setPracticeError(formatUserFacingError(t, err, t('practice_err_update')));
-      setPracticeLoading(false);
+      if (signal.aborted) return;
+      setLifecycleError({ sessionId, lifecycle, message: formatUserFacingError(t, err, t('practice_err_update')) });
     } finally {
-      setLifecycleBusyId(null);
+      if (!signal.aborted) setLifecycleBusyId(null);
     }
   };
 
@@ -954,10 +1087,10 @@ function ReviewHistorySession() {
       {galleryConfirmReviewId && (
         <GalleryConfirmDialog
           onClose={() => {
-            if (!visibilityBusy) setGalleryConfirmReviewId(null);
+            setGalleryConfirmReviewId(null);
           }}
-          onConfirm={() => void handleAddGallery(galleryConfirmReviewId)}
-          actionBusy={visibilityBusy ? 'gallery' : null}
+          onConfirm={() => handleAddGallery(galleryConfirmReviewId)}
+          actionBusy={activity[galleryConfirmReviewId]?.visibilityBusy ? 'gallery' : null}
           galleryActionCopy={galleryActionCopy}
         />
       )}
@@ -1004,6 +1137,7 @@ function ReviewHistorySession() {
           </Link>
         </div>
 
+        <ActiveTasks kind="review" />
         <div className="mb-3 inline-flex rounded-control border border-border bg-raised p-1">
           <button
             type="button"
@@ -1154,10 +1288,12 @@ function ReviewHistorySession() {
 
             {loading ? (
               <ReviewHistorySkeletonList />
-            ) : error ? (
-              <div className="flex items-center gap-2 rounded border border-rust/20 bg-rust/5 px-4 py-3 text-sm text-rust">
-                <AlertCircle size={14} />
-                {error}
+            ) : listError ? (
+              <div role="alert" className="flex items-center justify-between gap-3 rounded border border-rust/20 bg-rust/5 px-4 py-3 text-sm text-rust">
+                <span className="inline-flex items-center gap-2"><AlertCircle size={14} className="shrink-0" />{describeFailure(copy.loadFailed, listError.cause)}</span>
+                <button type="button" onClick={() => setReloadKey((key) => key + 1)} className="ui-action-secondary shrink-0 px-3 py-1.5 text-xs">
+                  {t('reviews_err_retry')}
+                </button>
               </div>
             ) : items.length === 0 ? (
               <div className="ui-panel space-y-3 px-6 py-16 text-center">
@@ -1189,20 +1325,23 @@ function ReviewHistorySession() {
 
                 {hasMore && (
                   <div className="mt-8 text-center">
+                    {loadMoreError && (
+                      <p role="alert" className="mb-3 text-sm text-rust">{describeFailure(copy.loadMoreFailed, loadMoreError.cause)}</p>
+                    )}
                     <button
                       onClick={handleLoadMore}
                       disabled={loadingMore}
                       className="ui-action-secondary mx-auto px-5 py-2 text-sm disabled:opacity-50"
                     >
                       {loadingMore && <RefreshCw size={13} className="animate-spin" />}
-                      {loadingMore ? t('reviews_loading_more') : t('reviews_load_more')}
+                      {loadingMore ? t('reviews_loading_more') : loadMoreError ? t('reviews_err_retry') : t('reviews_load_more')}
                     </button>
                   </div>
                 )}
               </>
             )}
 
-            {!loading && !error && items.length > 0 && (
+            {!loading && !listError && items.length > 0 && (
               <div className="mt-8 space-y-3">
                 <details open className="rounded-card border border-border-subtle bg-raised/60">
                   <summary className="cursor-pointer list-none px-4 py-3 text-sm font-medium text-ink">
@@ -1213,28 +1352,40 @@ function ReviewHistorySession() {
                       item={selectedReview}
                       items={items}
                       locale={locale}
-                      busy={organizationBusy || visibilityBusy}
-                      status={organizationStatus}
-                      onSelect={setSelectedReviewId}
+                      busy={selectedBusy}
+                      status={selectedActivity.organizationStatus ?? ''}
+                      error={selectedActivity.organizationError ? describeFailure(selectedActivity.unsaved ? copy.saveFailed : copy.saveUnconfirmed, selectedActivity.organizationError.cause) : ''}
+                      unsaved={selectedActivity.unsaved}
+                      onSelect={handleSelectReview}
                       onSave={handleSaveOrganization}
+                      onDirtyChange={handleDraftDirtyChange}
+                      onDiscard={handleDiscardDraft}
+                      onWithdraw={handleWithdrawDraft}
                     />
                     <ReviewVisibilityPanel
                       item={selectedReview}
                       locale={locale}
-                      visibility={reviewVisibility}
-                      busy={visibilityBusy || organizationBusy}
-                      status={visibilityStatus}
-                      onStatus={setVisibilityStatus}
-                      onRefresh={refreshSelectedVisibility}
-                      onCreateShare={handleCreateShare}
-                      onRevokeShare={handleRevokeShare}
-                      onRemoveGallery={handleRemoveGallery}
-                      onStopAll={handleStopAllPublic}
-                      onAddGallery={() => {
-                        if (selectedReview && !visibilityBusy && !organizationBusy) {
-                          setGalleryConfirmReviewId(selectedReview.review_id);
-                        }
+                      visibility={selectedActivity.visibility ?? null}
+                      busy={selectedBusy}
+                      error={visibilityFailure
+                        ? describeFailure(visibilityFailure.submitted ? copy.readbackFailed : visibilityFailureLeads[visibilityFailure.action], visibilityFailure.cause)
+                        : ''}
+                      status={selectedActivity.visibilityStatus}
+                      onStatus={(status) => {
+                        if (activeReviewId) patchActivity(activeReviewId, { visibilityStatus: status });
                       }}
+                      onRefresh={() => void runSelectedVisibilityAction('refresh')}
+                      onRetry={visibilityFailure && visibilityFailure.action !== 'refresh'
+                        ? () => void retryVisibilityAction(visibilityFailure.action)
+                        : undefined}
+                      onCreateShare={() => runSelectedVisibilityAction('createShare')}
+                      onRevokeShare={() => runSelectedVisibilityAction('revokeShare')}
+                      onRemoveGallery={() => runSelectedVisibilityAction('removeGallery')}
+                      onStopAll={() => runSelectedVisibilityAction('stopAll')}
+                      onAddGallery={() => {
+                        if (activeReviewId && !selectedBusy) setGalleryConfirmReviewId(activeReviewId);
+                      }}
+                      galleryRequiresSignIn={plan === 'guest'}
                     />
                   </div>
                 </details>
@@ -1336,7 +1487,7 @@ function ReviewHistorySession() {
 
             {practiceLoading ? (
               <PracticeJournalLoading label={t('practice_loading')} />
-            ) : practiceError ? (
+            ) : practiceError && practiceItems.length === 0 ? (
               <div className="flex items-center justify-between gap-3 rounded border border-rust/20 bg-rust/5 px-4 py-3 text-sm text-rust">
                 <span className="inline-flex items-center gap-2"><AlertCircle size={14} />{practiceError}</span>
                 <button type="button" onClick={handlePracticeRetry} className="ui-action-secondary px-3 py-1.5 text-xs">
@@ -1347,6 +1498,14 @@ function ReviewHistorySession() {
               <PracticeJournalEmpty copy={{ title: t('practice_empty_title'), body: t('practice_empty_body') }} />
             ) : (
               <>
+                {practiceError && (
+                  <div role="alert" className="mb-4 flex items-center justify-between gap-3 rounded border border-rust/20 bg-rust/5 px-4 py-3 text-sm text-rust">
+                    <span className="inline-flex items-center gap-2"><AlertCircle size={14} className="shrink-0" />{practiceError}</span>
+                    <button type="button" onClick={handlePracticeRetry} className="ui-action-secondary shrink-0 px-3 py-1.5 text-xs">
+                      {t('reviews_err_retry')}
+                    </button>
+                  </div>
+                )}
                 {selectedSessionId && !selectedSessionIsListed && (
                   selectedLoading ? (
                     <div className="rounded-card border border-border-subtle bg-raised/70 px-4 py-3 text-sm text-ink-muted">
@@ -1399,10 +1558,23 @@ function ReviewHistorySession() {
                             genreLabel={(genre) => formatPracticeGenre(locale, genre)}
                             locale={locale}
                             selected={selectedSessionId === item.session_id}
-                            busyLifecycle={lifecycleBusyId === item.session_id}
+                            busyLifecycle={lifecycleBusyId !== null}
                             onSelect={() => setSelectedSessionId(item.session_id)}
                             onLifecycle={(lifecycle) => handleLifecycle(item.session_id, lifecycle)}
                           />
+                          {lifecycleError?.sessionId === item.session_id && (
+                            <div role="alert" className="mt-2 flex items-center justify-between gap-3 rounded border border-rust/20 bg-rust/5 px-4 py-3 text-sm text-rust">
+                              <span>{lifecycleError.message}</span>
+                              <button
+                                type="button"
+                                disabled={lifecycleBusyId !== null}
+                                onClick={() => void handleLifecycle(item.session_id, lifecycleError.lifecycle)}
+                                className="ui-action-secondary shrink-0 px-3 py-1.5 text-xs disabled:opacity-50"
+                              >
+                                {t('reviews_err_retry')}
+                              </button>
+                            </div>
+                          )}
                           {selectedSessionId === item.session_id && (
                             selectedLoading ? (
                               <div className="mt-3 rounded-card border border-border-subtle bg-raised/70 px-4 py-3 text-sm text-ink-muted">
@@ -1437,6 +1609,7 @@ function ReviewHistorySession() {
 
                 {practiceHasMore && (
                   <div className="mt-8 text-center">
+                    {practiceMoreError && <p role="alert" className="mb-3 text-sm text-rust">{practiceMoreError}</p>}
                     <button
                       onClick={handlePracticeLoadMore}
                       disabled={practiceLoadingMore}

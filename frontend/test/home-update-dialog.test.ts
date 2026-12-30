@@ -54,11 +54,11 @@ test('November 17 updates keep their no-popup maintenance entries in every local
   }
 });
 
-test('mobile navigation is the latest update in every locale without a popup', () => {
+test('review recovery is the latest update in every locale without a popup', () => {
   for (const locale of ['zh', 'en', 'ja'] as const) {
     const latest = getLatestProductUpdate(locale);
     assert.ok(latest);
-    assert.equal(latest.id, '2026-12-30-mobile-navigation');
+    assert.equal(latest.id, '2026-12-30-review-recovery');
     assert.equal(latest.date, '2026-12-30');
     assert.doesNotMatch(latest.title + latest.summary, /准备中|尚未发布|upcoming|not yet released|準備中|まだ公開/i);
     assert.equal(latest.showPopup, false);
