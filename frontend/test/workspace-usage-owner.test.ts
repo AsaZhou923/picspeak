@@ -133,7 +133,8 @@ test('QuotaBanner shows localized AUTH_UNAVAILABLE message and retry button inst
 
   const { QuotaBanner } = await import(
     toUrl(await readFile(new URL('../src/features/workspace/components/QuotaBanner.tsx', import.meta.url), 'utf8'), {
-      'lucide-react': toUrl('export const Info = () => null;'),
+      'next/link': toUrl('export default function Link({ href, children, className }) { return <a href={href} className={className}>{children}</a>; }'),
+      'lucide-react': toUrl('export const Info = () => null; export const ChevronRight = () => null;'),
       '@/lib/auth-context': toUrl('export const planLabel = (plan) => plan; export const planColor = () => "";'),
       '@/components/ui/Badge': toUrl('export default function Badge({ children }) { return children; }'),
       '@/components/auth/ClerkSignInTrigger': toUrl('export default function ClerkSignInTrigger() { return null; }'),

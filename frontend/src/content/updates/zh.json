@@ -1,5 +1,23 @@
 [
   {
+    "id": "2026-12-30-mobile-navigation",
+    "date": "2026-12-30",
+    "showPopup": false,
+    "title": "手机上更容易找到额度、套餐和文章",
+    "summary": "手机顶栏的菜单现在可以直接打开额度与套餐、镜头手记，不用再滑到页面底部。首页、语言和主题也在这个菜单里。",
+    "docPath": "docs/changelog/CHANGELOG.md#2026-12-30-mobile-navigation",
+    "sections": [
+      {
+        "title": "手机导航",
+        "items": [
+          "还没有账号时，手机顶栏同时显示登录和注册。",
+          "在工作台点一下剩余次数，就能查看额度与套餐。",
+          "小屏手机和竖屏平板的顶栏按钮不再被裁切，手机横屏时也能点到菜单最后一项。"
+        ]
+      }
+    ]
+  },
+  {
     "id": "2026-12-26-checkout-recovery",
     "date": "2026-12-26",
     "showPopup": false,

@@ -139,7 +139,7 @@ The event version used GPT-5.6 Terra. The current runtime uses GPT-6 Sol (Flash)
 
 ## 📝 Changelog
 
-The latest entry is [Resume checkout after an interruption](docs/changelog/CHANGELOG.md#2026-12-26-checkout-recovery). See the [full changelog](docs/changelog/CHANGELOG.md) for older entries.
+The latest entry is [Find your quota, plans and articles faster on your phone](docs/changelog/CHANGELOG.md#2026-12-30-mobile-navigation). See the [full changelog](docs/changelog/CHANGELOG.md) for older entries.
 
 ## 🤝 Contributing
 
