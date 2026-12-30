@@ -1,5 +1,23 @@
 [
   {
+    "id": "2026-12-30-review-recovery",
+    "date": "2026-12-30",
+    "showPopup": false,
+    "title": "Pick up a critique or image generation in progress",
+    "summary": "Find ongoing tasks in the workspace, AI Create or the corresponding history page. If a critique takes longer than usual, refresh its status without submitting again.",
+    "docPath": "docs/changelog/CHANGELOG.md#2026-12-30-review-recovery",
+    "sections": [
+      {
+        "title": "Saving and sharing",
+        "items": [
+          "If saving tags, notes or sharing settings fails, your list and edits stay on the page so you can retry.",
+          "Guests can sign in, return to the original critique and add it to favorites.",
+          "Shared photos keep their full framing. Tap a photo to enlarge it."
+        ]
+      }
+    ]
+  },
+  {
     "id": "2026-12-30-mobile-navigation",
     "date": "2026-12-30",
     "showPopup": false,

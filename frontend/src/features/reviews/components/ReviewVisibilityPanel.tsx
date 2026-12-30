@@ -15,7 +15,7 @@ const COPY = {
     shareHelp: '持有链接的人可以查看照片和点评。创建链接不会将作品加入长廊。',
     createShare: '创建分享链接', revokeShare: '关闭分享链接',
     stopAll: '关闭所有公开访问', refresh: '刷新状态', loading: '正在更新…',
-    unknown: '状态暂不可用', retry: '重新加载状态',
+    unknown: '状态暂不可用', retry: '重新加载状态', retryAction: '重试',
     externalCache: '关闭后，他人无法再通过对应入口访问；已下载的副本或外部缓存不会被删除。',
     retention: '分享链接有效，或作品已审核通过并在长廊公开期间，该条点评与照片永久保存，不受 Free 私有历史 15 天期限限制。关闭所有公开访问后恢复原有期限，仍可主动删除。',
     copyLink: '复制链接', openShare: '查看分享页', copyOk: '分享链接已复制',
@@ -28,7 +28,7 @@ const COPY = {
     shareHelp: 'Anyone with the link can view the photo and critique. Creating a link does not add them to the gallery.',
     createShare: 'Create share link', revokeShare: 'Disable share link',
     stopAll: 'Disable all public access', refresh: 'Refresh status', loading: 'Updating…',
-    unknown: 'Status unavailable', retry: 'Reload status',
+    unknown: 'Status unavailable', retry: 'Reload status', retryAction: 'Retry',
     externalCache: 'Disabling access does not delete downloaded copies or external caches.',
     retention: 'This photo and critique are kept permanently while a share link is active or the work is approved and visible in the gallery, beyond the Free 15-day private-history limit. Disabling all public access restores the original limit. You can still delete your work.',
     copyLink: 'Copy link', openShare: 'View shared page', copyOk: 'Share link copied',
@@ -41,7 +41,7 @@ const COPY = {
     shareHelp: 'リンクを知っている人は写真と講評を閲覧できます。リンクを作成してもギャラリーには追加されません。',
     createShare: '共有リンクを作成', revokeShare: '共有リンクを無効にする',
     stopAll: 'すべての公開を停止', refresh: '状態を更新', loading: '更新中…',
-    unknown: '状態を取得できません', retry: '状態を再読み込み',
+    unknown: '状態を取得できません', retry: '状態を再読み込み', retryAction: '再試行',
     externalCache: 'アクセスを停止しても、保存済みのコピーや外部キャッシュは削除されません。',
     retention: '共有リンクが有効な間、または審査に通りギャラリーで公開されている間は、その写真と講評をFreeの非公開履歴15日制限にかかわらず永久保存します。すべての公開を停止すると元の期限に戻ります。ご自身で削除することもできます。',
     copyLink: 'リンクをコピー', openShare: '共有ページを見る', copyOk: '共有リンクをコピーしました',
@@ -61,7 +61,7 @@ function ChannelBadge({ active, label }: { active: boolean; label: string }) {
 }
 
 export function ReviewVisibilityPanel({
-  item, locale, visibility, busy, error, status, onStatus, onRefresh,
+  item, locale, visibility, busy, error, status, onStatus, onRefresh, onRetry,
   onCreateShare, onRevokeShare, onRemoveGallery, onStopAll, onAddGallery, galleryRequiresSignIn = false,
 }: {
   item: ReviewVisibilityPanelItem | null;
@@ -72,6 +72,8 @@ export function ReviewVisibilityPanel({
   status?: string;
   onStatus?: (message: string) => void;
   onRefresh: () => void;
+  /** Repeats the failed action; omit it when reloading the status is the only recovery. */
+  onRetry?: () => void;
   onCreateShare: () => Promise<void>;
   onRevokeShare: () => Promise<void>;
   onRemoveGallery: () => Promise<void>;
@@ -112,7 +114,16 @@ export function ReviewVisibilityPanel({
         </button>
       </div>
       <p className="mb-4 rounded-control border border-border-subtle bg-void/25 px-3 py-2 text-xs leading-6 text-ink-muted">{copy.retention}</p>
-      {error && <p role="alert" className="mb-3 rounded-control border border-rust/20 bg-rust/5 px-3 py-2 text-sm text-rust">{error}</p>}
+      {error && (
+        <div role="alert" className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-control border border-rust/20 bg-rust/5 px-3 py-2 text-sm text-rust">
+          <span className="min-w-0 flex-1">{error}</span>
+          {onRetry && (
+            <button type="button" onClick={onRetry} disabled={!item || busy} className="ui-action-secondary px-3 py-1.5 text-xs disabled:opacity-50">
+              {copy.retryAction}
+            </button>
+          )}
+        </div>
+      )}
 
       <div className="grid gap-4 md:grid-cols-2">
         <div className="rounded-control border border-border-subtle bg-void/25 p-4">

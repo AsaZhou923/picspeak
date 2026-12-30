@@ -7,6 +7,7 @@ import { getMyReviews, isAbortError, updateReviewMeta } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { ImageType, ReviewHistoryItem } from '@/lib/types';
 import { ModeBadge, StatusBadge } from '@/components/ui/Badge';
+import ClerkSignInTrigger from '@/components/auth/ClerkSignInTrigger';
 import CachedThumbnail from '@/components/ui/CachedThumbnail';
 import { SkeletonBlock } from '@/components/ui/LoadingSpinner';
 import { useI18n } from '@/lib/i18n';
@@ -23,6 +24,9 @@ function getFavoritesCopy(locale: 'zh' | 'en' | 'ja') {
       empty: 'まだお気に入りはありません',
       emptyBody: '気になる講評結果でハートを押すと、ここに集まります。',
       emptyCta: '写真を講評する',
+      guestTitle: 'お気に入りの保存にはログインが必要です',
+      guestBody: 'ゲストの講評は履歴やお気に入り一覧に残りません。ログインまたは登録すると、アカウントに保存したお気に入りをここで確認できます。',
+      guestCta: 'ログイン・登録',
       openReview: '講評を見る',
       remove: '解除',
       loadingMore: 'さらに読み込み中...',
@@ -40,6 +44,9 @@ function getFavoritesCopy(locale: 'zh' | 'en' | 'ja') {
       empty: 'No favorites yet',
       emptyBody: 'Tap the heart on any critique result and it will show up here.',
       emptyCta: 'Critique a photo',
+      guestTitle: 'Sign in to use favorites',
+      guestBody: 'Guest critiques are not kept in history or favorites. Sign in or sign up to see the favorites saved to your account here.',
+      guestCta: 'Sign in or sign up',
       openReview: 'Open critique',
       remove: 'Remove',
       loadingMore: 'Loading more...',
@@ -56,6 +63,9 @@ function getFavoritesCopy(locale: 'zh' | 'en' | 'ja') {
     empty: '还没有收藏内容',
     emptyBody: '在任意评图结果页点一下心形按钮，就会同步到这里。',
     emptyCta: '去点评照片',
+    guestTitle: '登录后才能使用收藏',
+    guestBody: '访客的点评不会保留在历史或收藏中。登录或注册后，可以在这里查看保存到账号的收藏。',
+    guestCta: '登录或注册',
     openReview: '查看点评',
     remove: '取消收藏',
     loadingMore: '正在加载更多...',
@@ -93,9 +103,46 @@ function SkeletonList() {
 }
 
 export default function FavoritesPage() {
-  const { userInfo, isLoading } = useAuth();
-  const identity = `${isLoading ? 'loading' : 'ready'}:${userInfo?.user_id ?? 'signed-out'}`;
-  return <FavoritesSession key={identity} />;
+  const { userInfo, isLoading, authUnavailable } = useAuth();
+  if (isLoading) return <div className="mx-auto max-w-reading px-6 py-12"><SkeletonList /></div>;
+  // Never mint a guest identity simply to read a list that guests cannot use.
+  if (!authUnavailable && (!userInfo || userInfo.plan === 'guest')) return <GuestFavorites />;
+  return <FavoritesSession key={userInfo?.user_id ?? 'unavailable'} />;
+}
+
+function GuestFavorites() {
+  const { locale } = useI18n();
+  const copy = getFavoritesCopy(locale);
+
+  return (
+    <div className="min-h-screen">
+      <div className="mx-auto max-w-reading px-6 py-12 animate-fade-in">
+        <div className="mb-8 space-y-3">
+          <p className="ui-eyebrow">{copy.label}</p>
+          <h1 className="font-display text-4xl sm:text-5xl">{copy.title}</h1>
+        </div>
+        <div className="ui-feature-panel overflow-hidden px-6 py-12 text-center">
+          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full border border-rust/25 bg-rust/10 text-rust">
+            <Heart size={20} aria-hidden="true" />
+          </div>
+          <h2 className="font-display text-2xl text-ink">{copy.guestTitle}</h2>
+          <p className="mx-auto mt-3 max-w-xl text-sm leading-7 text-ink-muted">{copy.guestBody}</p>
+          <div className="mt-6 flex flex-wrap justify-center gap-3">
+            <ClerkSignInTrigger
+              fallbackRedirectUrl="/account/favorites"
+              className="ui-action-primary px-4 py-2 text-sm"
+              hideWhenSignedIn
+            >
+              {copy.guestCta}
+            </ClerkSignInTrigger>
+            <Link href="/workspace" className="ui-action-secondary px-4 py-2 text-sm">
+              {copy.emptyCta}
+            </Link>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 function FavoritesSession() {
@@ -231,6 +278,10 @@ function FavoritesSession() {
 
         {loading ? (
           <SkeletonList />
+        ) : error && items.length === 0 ? (
+          <button type="button" onClick={() => void loadInitial()} className="ui-action-secondary min-h-11 px-4 text-sm">
+            {t('app_error_retry')}
+          </button>
         ) : items.length === 0 ? (
           <div className="ui-feature-panel overflow-hidden px-6 py-12 text-center">
             <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full border border-rust/25 bg-rust/10 text-rust">

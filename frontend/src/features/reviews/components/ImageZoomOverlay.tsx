@@ -99,19 +99,19 @@ export function ImageZoomOverlay({ zoomMounted, zoomOpen, photoUrl, onClose, t }
         ref={closeButtonRef}
         type="button"
         onClick={onClose}
-        className="absolute top-4 right-4 p-2 rounded-full bg-raised/80 border border-border-subtle text-ink-muted hover:text-ink transition-colors"
+        className="absolute right-4 top-4 z-10 inline-flex h-11 w-11 items-center justify-center rounded-full bg-raised/80 border border-border-subtle text-ink-muted hover:text-ink transition-colors"
         aria-label={t('img_zoom_close')}
       >
         <X size={18} />
       </button>
-      <div className="absolute left-4 top-4 flex gap-2">
+      <div className="absolute left-4 top-4 z-10 flex gap-2">
         <button
           type="button"
           onClick={(event) => {
             event.stopPropagation();
             updateScale(clampedScale - 0.25);
           }}
-          className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-border-subtle bg-raised/80 text-ink-muted transition-colors hover:text-ink"
+          className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-border-subtle bg-raised/80 text-ink-muted transition-colors hover:text-ink"
           aria-label={`${zoomLabel} -`}
         >
           <Minus size={16} />
@@ -122,7 +122,7 @@ export function ImageZoomOverlay({ zoomMounted, zoomOpen, photoUrl, onClose, t }
             event.stopPropagation();
             updateScale(clampedScale + 0.25);
           }}
-          className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-border-subtle bg-raised/80 text-ink-muted transition-colors hover:text-ink"
+          className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-border-subtle bg-raised/80 text-ink-muted transition-colors hover:text-ink"
           aria-label={`${zoomLabel} +`}
         >
           <Plus size={16} />
@@ -134,7 +134,7 @@ export function ImageZoomOverlay({ zoomMounted, zoomOpen, photoUrl, onClose, t }
             setOffset({ x: 0, y: 0 });
             updateScale(1);
           }}
-          className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-border-subtle bg-raised/80 text-ink-muted transition-colors hover:text-ink"
+          className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-border-subtle bg-raised/80 text-ink-muted transition-colors hover:text-ink"
           aria-label={zoomLabel}
         >
           {clampedScale > 1 ? <RotateCcw size={16} /> : <Maximize2 size={16} />}

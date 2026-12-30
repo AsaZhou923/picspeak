@@ -193,6 +193,14 @@ class ReviewCreateSyncResponse(BaseModel):
     practice_attempt_id: str | None = None
 
 
+class ActiveTask(BaseModel):
+    task_id: str
+    status: Literal['PENDING', 'RUNNING']
+    progress: int
+    created_at: datetime
+    mode: str | None = None
+
+
 class TaskStatusResponse(BaseModel):
     task_id: str
     status: str

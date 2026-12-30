@@ -136,6 +136,43 @@ const review = (id: string) => ({ review_id: id, result: { scores: {}, suggestio
 const template = { template_id: 'edge', title: 'Separate edges', goal_example: 'Keep the red subject clear of the edge', dimension: 'composition', success_criteria: [{ key: 'edge', label: 'The subject is separated' }] };
 const practiceFile = '../src/features/practice/components/PracticeStartPanel.tsx';
 const taskFile = '../src/app/(app)/tasks/[taskId]/page.tsx';
+
+test('a slow critique offers a status refresh, keeps one poll chain and opens its original result', async () => {
+  const app = harness(taskFile);
+  app.render(); await app.flush();
+  for (let i = 1; i < 30; i++) {
+    app.advance(2000);
+    await app.flush();
+  }
+  assert.equal(app.calls.length, 30);
+  const waiting = JSON.stringify(app.render());
+  assert.match(waiting, /task_timeout_error/);
+  assert.match(waiting, /task_check_status/);
+  assert.doesNotMatch(waiting, /task_retry"|task_failed_no_charge|task_expired_label/);
+  assert.equal(app.find(n => n.props?.href === '/account/reviews').props.href, '/account/reviews');
+  const refresh = app.find(n => n.type === 'button' && JSON.stringify(n.props.children).includes('task_check_status'));
+  refresh.props.onClick();
+  refresh.props.onClick();
+  await app.flush();
+  assert.equal(app.calls.length, 31);
+  app.advance(2000); await app.flush();
+  assert.equal(app.calls.length, 32);
+  app.api.getTask = async () => task('task-a', 'SUCCEEDED', 'review-original');
+  app.advance(2000); await app.flush();
+  assert.doesNotMatch(JSON.stringify(app.render()), /task_timeout_error/);
+  app.advance(900); await app.flush();
+  assert.deepEqual(app.pushes, ['/reviews/review-original']);
+  app.unmount();
+});
+
+test('a network error without a terminal status does not invite resubmission', async () => {
+  const app = harness(taskFile, { '@/lib/client-error-reporter': { reportClientError() {} } });
+  app.api.getTask = async () => { throw Error('offline'); };
+  app.render(); await app.flush();
+  assert.match(JSON.stringify(app.render()), /task_check_status/);
+  assert.doesNotMatch(JSON.stringify(app.render()), /task_retry"|task_failed_no_charge/);
+  app.unmount();
+});
 const textarea = (app: ReturnType<typeof harness>) => app.find((node) => node.type === 'textarea');
 const selector = (app: ReturnType<typeof harness>) => app.find((node) => node.props?.id === 'practice-original');
 const templateSelect = (app: ReturnType<typeof harness>) => app.find((node) => node.type === 'select' && Array.isArray(node.props?.children) && node.props.children[0]?.props?.value === '');

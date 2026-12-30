@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { AlertCircle, ChevronRight, RefreshCw, Trash2 } from 'lucide-react';
 import { deleteGeneration, getMyGenerations } from '@/lib/api';
 import { DeleteConfirmDialog } from '@/components/ui/DeleteConfirmDialog';
+import ActiveTasks from '@/components/ActiveTasks';
 import { useAuth } from '@/lib/auth-context';
 import { GeneratedImageItem } from '@/lib/types';
 import { useI18n, type Locale } from '@/lib/i18n';
@@ -210,6 +211,7 @@ function GenerationHistory() {
           </Link>
         </div>
 
+        <ActiveTasks kind="generation" />
         {deleteFeedback && (
           <div role="status" className="mb-5 rounded-control border border-sage/25 bg-sage/5 px-4 py-3 text-sm text-sage">
             {deleteFeedback}

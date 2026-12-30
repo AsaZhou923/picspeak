@@ -27,6 +27,7 @@ function historyHarness(api: (token: string, query: { cursor?: string }) => Prom
   const authState = createAuthOwnerState('owner');
   let auth = authState.read();
   const app = componentHarness(new URL('../src/app/(app)/account/generations/page.tsx', import.meta.url), {
+    '@/components/ActiveTasks': { default: 'ActiveTasks' },
     ...baseModules, '@/lib/api': { getMyGenerations: api }, '@/lib/auth-context': { useAuth: () => auth },
   });
   return { ...app,

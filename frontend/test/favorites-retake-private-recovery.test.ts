@@ -24,6 +24,7 @@ function appFor(kind: 'favorites' | 'retake', api: Record<string, any>) {
     '@/lib/i18n': { useI18n: () => ({ t: translate, locale }) },
     '@/lib/api': { isAbortError: (error: Error) => error.name === 'AbortError', ...api },
     '@/lib/error-utils': { formatUserFacingError: () => 'localized-error' },
+    '@/components/auth/ClerkSignInTrigger': { default: 'ClerkSignInTrigger' },
     '@/components/ui/Badge': { ModeBadge: 'ModeBadge', StatusBadge: 'StatusBadge' },
     '@/components/ui/CachedThumbnail': { default: 'CachedThumbnail' },
     '@/components/ui/LoadingSpinner': { SkeletonBlock: 'SkeletonBlock' },
@@ -91,6 +92,27 @@ for (const kind of ['favorites', 'retake'] as const) {
     app.unmount();
   });
 }
+
+test('favorites: a guest sees the sign-in requirement instead of an empty saved list', async () => {
+  const tokens: string[] = [];
+  const app = appFor('favorites', { getMyReviews: async (token: string) => {
+    tokens.push(token);
+    return { items: [], next_cursor: null };
+  } });
+  app.changeOwner('guest'); await settle(); app.render();
+  assert.deepEqual(tokens, []);
+  assert.match(app.text(), /Sign in to use favorites/);
+  assert.doesNotMatch(app.text(), /No favorites yet/);
+  const trigger = app.nodes(node => node.type === 'ClerkSignInTrigger')[0];
+  assert.equal(trigger.props.fallbackRedirectUrl, '/account/favorites');
+  app.changeLocale('zh'); assert.match(app.text(), /登录后才能使用收藏/);
+  app.changeLocale('ja'); assert.match(app.text(), /ログインが必要です/);
+  app.changeLocale('en');
+  app.changeOwner('owner'); await settle(); app.render();
+  assert.deepEqual(tokens, ['owner-token']);
+  assert.match(app.text(), /No favorites yet/);
+  app.unmount();
+});
 
 test('favorites: delayed pagination from an old account cannot append to the new account', async () => {
   const late = deferred<any>();

@@ -250,6 +250,7 @@ test('account review history deletes a critique after confirmation and removes i
     image_type: 'landscape', final_score: 7.5, status: 'SUCCEEDED', mode: 'flash', tags: [], note: '',
   });
   const app = componentHarness(new URL('../src/app/(app)/account/reviews/page.tsx', import.meta.url), {
+    '@/components/ActiveTasks': { default: 'ActiveTasks' },
     'next/link': { default: 'Link' }, 'lucide-react': {},
     'next/navigation': { useRouter: () => ({ replace() {} }), usePathname: () => '/account/reviews', useSearchParams: () => new URLSearchParams() },
     '@/lib/auth-context': { useAuth: () => auth },
@@ -377,6 +378,7 @@ test('generation history deletes an item after confirmation and ignores stale co
   });
 
   const app = componentHarness(new URL('../src/app/(app)/account/generations/page.tsx', import.meta.url), {
+    '@/components/ActiveTasks': { default: 'ActiveTasks' },
     'next/image': { default: 'Image' },
     'next/link': { default: 'Link' },
     'lucide-react': {},

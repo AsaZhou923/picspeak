@@ -8,6 +8,7 @@ function history(api: Record<string, any>) {
   let auth = authFor('owner');
   const params = new URLSearchParams();
   const app = componentHarness(new URL('../src/app/(app)/account/reviews/page.tsx', import.meta.url), {
+    '@/components/ActiveTasks': { default: 'ActiveTasks' },
     'next/link': { default: 'Link' }, 'lucide-react': {},
     'next/navigation': { useRouter: () => ({ replace() {} }), usePathname: () => '/account/reviews', useSearchParams: () => params },
     '@/lib/auth-context': { useAuth: () => auth }, '@/lib/i18n': { useI18n: () => ({ t, locale: 'en' }) },

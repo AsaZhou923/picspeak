@@ -31,6 +31,7 @@ function harness(create: (payload: any, token: string) => Promise<any>, initialO
   const replaced: string[] = [];
   const auth = authState.read;
   const modules: Record<string, any> = {
+    '@/components/ActiveTasks': { default: 'ActiveTasks' },
     'next/image': { default: 'Image' }, 'next/link': { default: 'Link' }, 'lucide-react': {},
     'next/navigation': { useRouter: () => ({ push: (path: string) => pushed.push(path), replace: (path: string) => replaced.push(path) }) },
     '@/lib/auth-context': { useAuth: auth }, '@/lib/i18n': { useI18n: () => ({ locale, t: (key: string) => `${locale}:${key}` }) },
@@ -136,6 +137,8 @@ test('workspace actual handler guards rapid clicks, preserves uncertain retry bo
   assert.equal(calls.length, 1);
   response.reject(Error('committed response lost'));
   await Promise.all([first, duplicate]); app.render();
+  assert.equal(app.nodes(node => node.type === 'ActiveTasks')[0].props.refreshVersion, 1, 'look for the accepted task again');
+  assert.match(app.text(), /task_submit_unconfirmed/);
   assert.equal(app.stage, 'ready');
   app.changeLocale('ja');
   await app.submit(); app.render();

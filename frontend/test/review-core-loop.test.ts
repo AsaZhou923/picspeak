@@ -78,7 +78,7 @@ test('review secondary tools keep quick actions visible and mount export only af
   assert.match(accountReviews, /<GalleryConfirmDialog/);
   assert.match(accountReviews, /galleryConfirmReviewId/);
   assert.match(accountReviews, /updateOrganizedReviewMeta\(reviewId, \{ gallery_visible: true \}, token\)/);
-  assert.match(accountReviews, /selectedReviewIdRef\.current === reviewId/);
+  assert.match(accountReviews, /activity\[activeReviewId\]/);
   assert.match(accountReviews, /onAddGallery=\{\(\) => \{/);
   assert.ok(source.indexOf('<ReviewActionBar') < source.indexOf('review-evidence-title'));
   assert.doesNotMatch(source, /<ReviewGalleryPanel/);

@@ -13,6 +13,7 @@ function harness(kind: 'general' | 'reference', create: (payload: any, token: st
   let failNavigation = false;
   const templateCopyKey = (key: string) => ({ prompt: `${key}.prompt`, label: `${key}.label` });
   const modules: Record<string, any> = {
+    '@/components/ActiveTasks': { default: 'ActiveTasks' },
     'next/image': { default: 'Image' }, 'next/link': { default: 'Link' }, 'lucide-react': {},
     'next/navigation': { useRouter: () => ({ push: (path: string) => { if (failNavigation) { failNavigation = false; throw Error('navigation failed'); } pushed.push(path); } }) },
     '@clerk/nextjs': { SignInButton: 'SignInButton' },
@@ -64,6 +65,10 @@ for (const kind of ['general', 'reference'] as const) {
     assert.equal(calls.length, 1);
     first.reject(Error('response lost'));
     await Promise.all([one, repeated]); app.render();
+    if (kind === 'general') {
+      assert.equal(app.nodes(node => node.type === 'ActiveTasks')[0].props.refreshVersion, 1);
+      assert.match(app.text(), /task_submit_unconfirmed/);
+    }
     app.changeLocale('ja');
     await app.submit();
     assert.equal(calls.length, 2);
@@ -143,6 +148,10 @@ for (const kind of ['general', 'reference'] as const) {
     app.render(); await settle(); app.render(); app.edit('navigate this intent once');
     app.failNextNavigation();
     await app.submit(); app.render();
+    if (kind === 'general') {
+      assert.match(app.text(), /task_navigation_interrupted/);
+      assert.doesNotMatch(app.text(), /task_submit_unconfirmed/);
+    }
     assert.deepEqual(app.pushed, []);
     await app.submit();
     assert.equal(calls.length, 2);

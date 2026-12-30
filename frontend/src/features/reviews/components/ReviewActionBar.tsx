@@ -23,6 +23,21 @@ interface ReviewActionBarProps {
   t: Translator;
 }
 
+function getGuestFavoriteCopy(locale: string) {
+  if (locale === 'zh') return {
+    signIn: '登录后收藏',
+    hint: '访客不保留历史和收藏。登录或注册后会回到这篇点评，再点一次即可收藏。',
+  };
+  if (locale === 'ja') return {
+    signIn: 'ログインしてお気に入りに追加',
+    hint: 'ゲストの履歴とお気に入りは保存されません。ログインまたは登録するとこの講評に戻り、お気に入りに追加できます。',
+  };
+  return {
+    signIn: 'Sign in to favorite',
+    hint: 'Guest sessions do not keep history or favorites. Sign in or sign up to return to this critique, then add it to your favorites.',
+  };
+}
+
 export const ReviewActionBar = memo(function ReviewActionBar({
   review,
   showOwnerActions,
@@ -41,13 +56,15 @@ export const ReviewActionBar = memo(function ReviewActionBar({
 }: ReviewActionBarProps) {
   const galleryState = getGalleryState(review);
   const galleryCopy = getGalleryStateCopy(locale);
+  const guestFavoriteCopy = getGuestFavoriteCopy(locale);
+  const returnPath = `/reviews/${review.review_id}`;
   return (
     <div id="review-actions" className="scroll-mt-28 space-y-3">
       {showOwnerActions && (
         <>
           <div className="flex flex-wrap items-center gap-3">
             {showGuestHistoryLink ? (
-              <SignInButton mode="modal" fallbackRedirectUrl={`/reviews/${review.review_id}`}>
+              <SignInButton mode="modal" fallbackRedirectUrl={returnPath} signUpFallbackRedirectUrl={returnPath}>
                 <button type="button" className="ui-action-primary px-4 py-2.5 text-sm">
                   <Images size={17} aria-hidden="true" />{galleryCopy.signIn}
                 </button>
@@ -82,6 +99,19 @@ export const ReviewActionBar = memo(function ReviewActionBar({
               {t('review_btn_history_all')}
             </Link>
           )}
+          {showGuestHistoryLink ? (
+            <SignInButton mode="modal" fallbackRedirectUrl={returnPath} signUpFallbackRedirectUrl={returnPath}>
+              <button
+                type="button"
+                disabled={actionBusy !== null}
+                aria-describedby="review-guest-favorite-hint"
+                className="ui-action-secondary px-3.5 py-2 text-sm disabled:opacity-60"
+              >
+                <Heart size={15} aria-hidden="true" />
+                {guestFavoriteCopy.signIn}
+              </button>
+            </SignInButton>
+          ) : (
           <button
             type="button"
             onClick={onFavoriteToggle}
@@ -96,6 +126,7 @@ export const ReviewActionBar = memo(function ReviewActionBar({
             <Heart size={15} aria-hidden="true" className={review.favorite ? 'fill-current' : ''} />
             {review.favorite ? favoriteCopy.remove : favoriteCopy.add}
           </button>
+          )}
           <button
             type="button"
             onClick={onShareLink}
@@ -127,6 +158,9 @@ export const ReviewActionBar = memo(function ReviewActionBar({
             </button>
           )}
           </div>
+          {showGuestHistoryLink && (
+            <p id="review-guest-favorite-hint" className="text-sm leading-6 text-ink-muted">{guestFavoriteCopy.hint}</p>
+          )}
         </>
       )}
     </div>
