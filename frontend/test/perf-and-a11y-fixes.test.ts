@@ -131,8 +131,8 @@ test('first-paint requests use local hero image, lazy footer badge, and non-wrap
 
 test('accessibility and mobile workspace step regressions stay fixed', () => {
   const uploaderSource = readFrontendFile('src/components/upload/ImageUploader.tsx');
-  assert.match(uploaderSource, /\{error && \(\s*<div\s+role="alert"/);
-  assert.match(uploaderSource, /min-h-6 min-w-6/);
+  assert.match(uploaderSource, /<div role="alert"/);
+  assert.match(uploaderSource, /min-h-11 min-w-11/);
 
   const retakeSource = readFrontendFile('src/app/(app)/retake/page.tsx');
   assert.match(retakeSource, /role="status"\s+aria-busy="true"\s+aria-label=\{copy\.loading\}/);

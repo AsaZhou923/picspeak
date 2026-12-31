@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Camera, X, AlertCircle, Loader, CheckCircle2 } from 'lucide-react';
 import { compressImage, formatBytes, compressionRatio, CompressionResult } from '@/lib/compress';
 import { extractExif, ExifData } from '@/lib/exif';
@@ -27,25 +27,57 @@ interface ImageUploaderProps {
   disabled?: boolean;
   disabledReason?: string;
   maxBytes?: number;
+  recovery?: { message: string; requestId?: string; retry?: () => void };
 }
 
 const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const DEFAULT_MAX = 20 * 1024 * 1024; // 20 MB
+
+function RequestId({ value }: { value: string }) {
+  const { t } = useI18n();
+  const [status, setStatus] = useState<'copied' | 'manual'>();
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(value);
+      setStatus('copied');
+    } catch {
+      setStatus('manual');
+    }
+  }
+  return (
+    <div className="mt-2 border-t border-border-subtle pt-2 text-xs text-ink-muted">
+      <code className="block select-all [overflow-wrap:anywhere]">{value}</code>
+      <button type="button" className="min-h-11 font-semibold text-accent" onClick={copy}>
+        {t('upload_copy_request_id')}
+      </button>
+      {status && <span role="status" className="ml-2">{t(status === 'copied' ? 'copy_done' : 'upload_copy_manual')}</span>}
+    </div>
+  );
+}
 
 export default function ImageUploader({
   onFileSelected,
   disabled = false,
   disabledReason,
   maxBytes = DEFAULT_MAX,
+  recovery,
 }: ImageUploaderProps) {
   const [dragOver, setDragOver] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ message: string } | null>(null);
   const [compressing, setCompressing] = useState(false);
   const [compressionInfo, setCompressionInfo] = useState<CompressionResult | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const noticeRef = useRef<HTMLDivElement>(null);
   const processLockRef = useRef(createUploadSelectionLock());
   const { t } = useI18n();
   const maxMB = Math.round(maxBytes / 1024 / 1024);
+  const message = error?.message ?? recovery?.message;
+
+  useEffect(() => {
+    if (!message) return;
+    // The picker can close with the error outside the viewport, behind the fixed tabs.
+    noticeRef.current?.scrollIntoView({ block: 'center' });
+  }, [error, message, recovery?.requestId]);
 
   const validate = useCallback(
     (file: File): string | null => {
@@ -67,7 +99,7 @@ export default function ImageUploader({
         const preprocessStartedAt = performance.now();
         const err = validate(file);
         if (err) {
-          setError(err);
+          setError({ message: err });
           return;
         }
         setError(null);
@@ -139,7 +171,7 @@ export default function ImageUploader({
   const handleProcess = useCallback(
     (file: File | undefined | null) => {
       if (!file || isInteractionLocked()) return;
-      void process(file).catch(() => setError(t('uploader_read_failed')));
+      void process(file).catch(() => setError({ message: t('uploader_read_failed') }));
     },
     [isInteractionLocked, process, t]
   );
@@ -181,8 +213,64 @@ export default function ImageUploader({
     [openFileDialog]
   );
 
+  const input = (
+    <input
+      ref={inputRef}
+      type="file"
+      accept={ALLOWED_TYPES.join(',')}
+      className="hidden"
+      onChange={onInputChange}
+      onClick={(event) => event.stopPropagation()}
+      disabled={isUploaderDisabled}
+      aria-label={t('uploader_file_label')}
+    />
+  );
+  const notice = message && (
+    <div ref={noticeRef} className="scroll-my-20 space-y-3">
+      <div className="rounded-control border border-rust/25 bg-rust/5 px-3 py-2 text-sm text-rust">
+        <div role="alert" className="flex items-start gap-2">
+          <AlertCircle size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+          <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{message}</span>
+          {error && (
+            <button
+              type="button"
+              aria-label={t('quota_modal_close')}
+              onClick={() => setError(null)}
+              className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded text-rust"
+            >
+              <X size={16} aria-hidden="true" />
+            </button>
+          )}
+        </div>
+        {!error && recovery?.requestId && <RequestId key={recovery.requestId} value={recovery.requestId} />}
+      </div>
+      {recovery && (
+        <div className="flex flex-wrap gap-2">
+          {!error && recovery.retry && (
+            <button type="button" disabled={isUploaderDisabled} onClick={recovery.retry} className="ui-action-primary min-h-12 flex-auto px-4 text-sm">
+              {t('btn_reupload')}
+            </button>
+          )}
+          <button type="button" disabled={isUploaderDisabled} onClick={openFileDialog} className="ui-action-secondary min-h-12 flex-auto px-4 text-sm">
+            {compressing ? t('uploader_compressing') : t('btn_change_photo')}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+
+  if (recovery) {
+    return (
+      <div onDragOver={(event) => event.preventDefault()} onDrop={onDrop}>
+        {input}
+        {notice}
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-3">
+      {notice}
       <div
         onDragOver={(e) => { e.preventDefault(); if (!isInteractionLocked()) setDragOver(true); }}
         onDragLeave={() => setDragOver(false)}
@@ -203,16 +291,7 @@ export default function ImageUploader({
           ${isUploaderDisabled ? 'opacity-60 cursor-not-allowed' : 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold/70'}
         `}
       >
-        <input
-          ref={inputRef}
-          type="file"
-          accept={ALLOWED_TYPES.join(',')}
-          className="hidden"
-          onChange={onInputChange}
-          onClick={(event) => event.stopPropagation()}
-          disabled={disabled || compressing}
-          aria-label={t('uploader_file_label')}
-        />
+        {input}
 
         <div className="flex flex-col items-center gap-3 px-8 py-10 text-center">
           {compressing ? (
@@ -232,7 +311,12 @@ export default function ImageUploader({
               </div>
               <div>
                 <p className="text-base font-semibold text-ink">
-                  {dragOver ? t('uploader_drop_hint') : t('uploader_idle_hint')}
+                  {dragOver ? t('uploader_drop_hint') : (
+                    <>
+                      <span className="[@media(pointer:coarse)]:hidden">{t('uploader_idle_hint')}</span>
+                      <span className="hidden [@media(pointer:coarse)]:inline">{t('uploader_touch_hint')}</span>
+                    </>
+                  )}
                 </p>
                 <p className="text-xs text-ink-subtle mt-1">
                   {t('uploader_format_hint').replace('{max}', String(maxMB))}
@@ -272,25 +356,6 @@ export default function ImageUploader({
               <span className="text-ink">{formatBytes(compressionInfo.originalSize)}</span>
             </span>
           )}
-        </div>
-      )}
-
-      {error && (
-        <div
-          role="alert"
-          className="flex items-center gap-2 text-rust text-sm bg-rust/5 border border-rust/20 rounded px-3 py-2"
-        >
-          <AlertCircle size={14} className="shrink-0" aria-hidden="true" />
-          <span>{error}</span>
-          <button
-            type="button"
-            title={t('quota_modal_close')}
-            aria-label={t('quota_modal_close')}
-            onClick={() => setError(null)}
-            className="ml-auto -mr-1 inline-flex min-h-6 min-w-6 shrink-0 items-center justify-center rounded text-rust/60 hover:text-rust"
-          >
-            <X size={12} aria-hidden="true" />
-          </button>
         </div>
       )}
     </div>

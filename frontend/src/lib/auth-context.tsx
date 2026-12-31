@@ -38,7 +38,7 @@ interface AuthState {
   login: (tokenData: AuthToken) => void;
   logout: () => void;
   ensureToken: () => Promise<string>;
-  captureAuthOwner: (expectedUserId: string | null) => () => boolean;
+  captureAuthOwner: (expectedUserId: string | null, options?: { allowInitialSignIn?: boolean }) => () => boolean;
   syncPlan: (plan: AuthToken['plan']) => void;
 }
 
@@ -291,9 +291,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     resolveReadyWaiters();
   }, [resolveReadyWaiters]);
 
-  const captureAuthOwner = useCallback((expectedUserId: string | null) => {
+  const captureAuthOwner = useCallback((expectedUserId: string | null, options?: { allowInitialSignIn?: boolean }) => {
     const epoch = authEpochRef.current;
     const matched = (currentAuthRef.current?.user_id ?? null) === expectedUserId;
+    // A new upload can start before Clerk discovers the initial session.
+    // A logout or account change still invalidates it, even during discovery.
+    if (options?.allowInitialSignIn && matched && expectedUserId === null && isLoadingRef.current) {
+      const boundary = authBoundaryRef.current;
+      return () => mountedRef.current && authBoundaryRef.current === boundary && (
+        authEpochRef.current === epoch || (authEpochRef.current === epoch + 1 && !!currentAuthRef.current)
+      );
+    }
     return () => matched && mountedRef.current && authEpochRef.current === epoch && (
       expectedUserId === null
         ? !currentAuthRef.current || currentAuthRef.current.plan === 'guest'
