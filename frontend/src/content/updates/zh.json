@@ -1,5 +1,23 @@
 [
   {
+    "id": "2026-12-31-mobile-upload",
+    "date": "2026-12-31",
+    "showPopup": false,
+    "title": "上传中断后，无需重新选照片",
+    "summary": "网络恢复后，点「重新上传」就能重试同一张照片，也可以直接换一张。",
+    "docPath": "docs/changelog/CHANGELOG.md#2026-12-31-mobile-upload",
+    "sections": [
+      {
+        "title": "手机选图与点评",
+        "items": [
+          "小屏上也能完整看到首页的上传按钮。",
+          "照片无法读取时会提示换图或重新导出，报错中的请求编号可以单独复制。",
+          "点按即可选图，排队时会提示点评将自动开始。"
+        ]
+      }
+    ]
+  },
+  {
     "id": "2026-12-30-review-recovery",
     "date": "2026-12-30",
     "showPopup": false,

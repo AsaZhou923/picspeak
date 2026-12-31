@@ -139,7 +139,7 @@ PicSpeak 在 Build Week 之前已经存在。活动期间，单张点评扩展�
 
 ## 📝 更新记录
 
-最新条目：[离开等待页，也能找回点评和生图进度](docs/changelog/CHANGELOG.md#2026-12-30-review-recovery)。更早的条目见[完整 Changelog](docs/changelog/CHANGELOG.md)。
+最新条目：[上传中断后，无需重新选照片](docs/changelog/CHANGELOG.md#2026-12-31-mobile-upload)。更早的条目见[完整 Changelog](docs/changelog/CHANGELOG.md)。
 
 ## 🤝 参与贡献
 

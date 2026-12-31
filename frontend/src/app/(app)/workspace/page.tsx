@@ -3,7 +3,7 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { AlertCircle, CheckCircle } from 'lucide-react';
+import { CheckCircle } from 'lucide-react';
 import Image from 'next/image';
 import { createPracticeSession, createReview, getPracticeConfig, getPracticeSession, getReview, isAbortError } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
@@ -210,6 +210,8 @@ function WorkspacePageContent() {
     errMessage,
     setErrMessage,
     handleFileSelected: _handleFileSelected,
+    requestId,
+    retryUpload,
     handleReset,
   } = useUploadFlow({ fetchUsage });
 
@@ -705,6 +707,15 @@ function WorkspacePageContent() {
         : stage === 'reviewing'
           ? t('stage_reviewing')
           : undefined;
+  const uploadFailed = stage === 'error' || stage === 'rejected';
+  const uploader = (
+    <ImageUploader
+      onFileSelected={handleFileSelected}
+      disabled={stage !== 'idle' && !uploadFailed}
+      disabledReason={uploaderDisabledReason}
+      recovery={uploadFailed ? { message: errMessage, requestId, retry: retryUpload } : undefined}
+    />
+  );
   const uploadedPracticePhotoLabel = trustedPracticeKind === 'edit_revision' ? targetCopy.editedLabel : targetCopy.retakeLabel;
   const practiceUploadHint = trustedPracticeKind === 'edit_revision' ? targetCopy.editUploadHint : targetCopy.uploadHint;
   const completedTaskSteps =
@@ -913,21 +924,7 @@ function WorkspacePageContent() {
                 <WorkspaceTaskShell
                   copy={flowCopy}
                   activeStep="image"
-                  image={
-                    <div className="space-y-4">
-                      {stage === 'error' && errMessage && (
-                        <div role="alert" className="flex items-start gap-2 rounded-control border border-rust/25 bg-rust/10 px-3 py-2.5 text-sm text-rust animate-scale-in">
-                          <AlertCircle size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
-                          <span>{errMessage}</span>
-                        </div>
-                      )}
-                      <ImageUploader
-                        onFileSelected={handleFileSelected}
-                        disabled={stage !== 'idle' && stage !== 'error'}
-                        disabledReason={uploaderDisabledReason}
-                      />
-                    </div>
-                  }
+                  image={uploader}
                 />
               )}
             </div>
@@ -1001,18 +998,7 @@ function WorkspacePageContent() {
                     </div>
                   )}
 
-                  {(stage === 'rejected' || stage === 'error') && (
-                    <div role="alert" className="flex items-start gap-2 rounded-control border border-rust/25 bg-rust/10 px-3 py-2.5 text-sm text-rust animate-scale-in">
-                      <AlertCircle size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
-                      <span>{errMessage}</span>
-                    </div>
-                  )}
-
-                  {(stage === 'rejected' || stage === 'error') && (
-                    <button type="button" onClick={handleReset} className="ui-action-secondary min-h-12 w-full px-6 py-3 text-sm">
-                      {t('btn_reupload')}
-                    </button>
-                  )}
+                  {uploadFailed && uploader}
                 </div>
               }
               settings={

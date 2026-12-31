@@ -13,7 +13,7 @@ const guest = (id = 'guest', exp = 200): AuthToken => ({ user_id: id, access_tok
 type AuthValue = {
   token: string | null; userInfo: AuthToken | null; isLoading: boolean;
   ensureToken(): Promise<string>; login(value: AuthToken): void; logout(): void;
-  captureAuthOwner(id: string | null): () => boolean;
+  captureAuthOwner(id: string | null, options?: { allowInitialSignIn?: boolean }): () => boolean;
 };
 type Slot = { value?: any; deps?: unknown[]; cleanup?: () => void; effect?: () => void | (() => void) };
 
@@ -251,19 +251,26 @@ test('startup ensureToken waits for initial registered discovery without abortin
   const response = deferred<AuthToken>();
   const app = authHarness(null, true, () => response.promise);
   const guard = app.value.captureAuthOwner(null);
+  const upload = app.value.captureAuthOwner(null, { allowInitialSignIn: true });
   const pending = app.value.ensureToken();
   await settle(); response.resolve(owner('owner', 400)); await settle(); app.render();
   assert.equal(await pending, jwt('owner', 400));
   assert.equal(app.value.isLoading, false); assert.equal(app.value.userInfo?.user_id, 'owner');
   assert.equal(guard(), false, 'ownerless actions do not gain registered account authority');
+  assert.equal(upload(), true, 'an upload may wait for initial discovery');
+  app.value.logout();
+  app.value.login(owner());
+  assert.equal(upload(), false, 'signing back into the same account invalidates the old upload');
   app.unmount();
 });
 
 test('logout during initial auth discovery releases waiting reads and rejects stale exchange', async () => {
   const response = deferred<AuthToken>();
   const app = authHarness(null, true, () => response.promise);
+  const upload = app.value.captureAuthOwner(null, { allowInitialSignIn: true });
   const pending = app.value.ensureToken();
   await settle(); app.value.logout();
+  assert.equal(upload(), false);
   await assert.rejects(pending, { name: 'AbortError' });
   response.resolve(owner('owner', 400)); await settle(); app.render();
   assert.equal(app.value.userInfo, null); assert.equal(app.value.isLoading, false);

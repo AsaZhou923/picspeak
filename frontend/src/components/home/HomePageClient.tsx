@@ -84,30 +84,30 @@ export function HomePageContent() {
     <>
       <HomeAuthWidgets />
 
-      <section className="darkroom relative overflow-hidden px-5 py-12 sm:px-6 sm:py-16 lg:py-20">
-        <div className="relative mx-auto grid max-w-editorial items-center gap-12 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-16">
-          <div className="max-w-xl">
-            <div className="ui-eyebrow inline-flex items-center gap-2">
-              <Aperture size={13} aria-hidden="true" />
+      <section className="darkroom relative overflow-hidden px-5 py-7 sm:px-6 sm:py-16 lg:py-20">
+        <div className="relative mx-auto grid max-w-editorial grid-cols-1 items-center gap-8 sm:gap-12 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-16">
+          <div className="min-w-0 max-w-xl">
+            <div className="ui-eyebrow inline-flex max-w-full items-center gap-2">
+              <Aperture className="shrink-0" size={13} aria-hidden="true" />
               <span>{t('hero_label')}</span>
             </div>
 
             <div
               aria-hidden="true"
-              className="mt-5 text-balance font-display text-[clamp(2.4rem,4.3vw,3.9rem)] font-black leading-[1.18] text-ink"
+              className="mt-4 text-balance font-display text-[clamp(1.75rem,9vw,2.4rem)] font-black leading-[1.18] text-ink sm:mt-5 sm:text-[clamp(2.4rem,4.3vw,3.9rem)]"
             >
               {t('hero_headline_1')}
               <span className="mt-1 block text-gold">{t('hero_headline_2')}</span>
             </div>
 
-            <p className="mt-6 max-w-lg text-base leading-7 text-ink-muted sm:text-lg sm:leading-8">
+            <p className="mt-4 max-w-lg text-base leading-6 text-ink-muted sm:mt-6 sm:text-lg sm:leading-8">
               {t('hero_desc')}
             </p>
 
             <Link
               href="/workspace"
               onClick={() => markProductAttributionSource('home_direct')}
-              className="ui-action-primary mt-8 w-full px-7 py-3.5 text-sm sm:w-auto"
+              className="ui-action-primary mt-5 w-full px-4 py-3.5 text-sm sm:mt-8 sm:w-auto sm:px-7"
             >
               {entryCopy.start}
               <ArrowRight size={15} aria-hidden="true" />

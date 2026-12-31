@@ -1,5 +1,23 @@
 [
   {
+    "id": "2026-12-31-mobile-upload",
+    "date": "2026-12-31",
+    "showPopup": false,
+    "title": "Retry an interrupted upload without picking the photo again",
+    "summary": "When you’re back online, tap Re-upload to retry the same photo or choose a different one.",
+    "docPath": "docs/changelog/CHANGELOG.md#2026-12-31-mobile-upload",
+    "sections": [
+      {
+        "title": "Choosing a photo on your phone",
+        "items": [
+          "The home upload button fits on small screens.",
+          "Unreadable photos have a clear explanation and you can copy the request ID separately.",
+          "Tap to choose a photo. The queue explains that your critique starts automatically."
+        ]
+      }
+    ]
+  },
+  {
     "id": "2026-12-30-review-recovery",
     "date": "2026-12-30",
     "showPopup": false,

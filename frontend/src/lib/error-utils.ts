@@ -23,9 +23,9 @@ const ERROR_CODE_KEYS: Record<string, TranslationKey> = {
   PLAN_MODE_FORBIDDEN: 'err_quota_exceeded_body',
   UPLOAD_FAILED: 'err_upload_failed_body',
   UPLOAD_NOT_FOUND: 'err_upload_failed_body',
-  UPLOAD_CONTENT_MISMATCH: 'err_upload_failed_body',
   UPLOAD_CHECKSUM_MISMATCH: 'err_upload_failed_body',
-  UPLOAD_IMAGE_INVALID: 'err_upload_failed_body',
+  UPLOAD_IMAGE_INVALID: 'err_upload_invalid_image',
+  UPLOAD_CONTENT_MISMATCH: 'err_upload_content_mismatch',
   UPLOAD_VERIFICATION_FAILED: 'err_upload_failed_body',
   REVIEW_REJECTED: 'err_review_rejected_body',
   REVIEW_NOT_FOUND: 'err_not_found_body',
@@ -154,7 +154,7 @@ export function formatTaskError(
   return formatSupportMessage(t, localizedErrorMessage(t, error, fallbackMessage), requestId);
 }
 
-function isApiErrorLike(error: unknown): error is ErrorLike & { requestId?: string } {
+export function isApiErrorLike(error: unknown): error is ErrorLike & { status?: number } {
   return (
     typeof error === 'object' &&
     error !== null &&
