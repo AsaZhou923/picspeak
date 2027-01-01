@@ -51,11 +51,11 @@ def enable_review_share(
     actor: CurrentActor = Depends(get_current_actor),
 ):
     review = _find_review_owned(db, review_id, actor.user.id)
-    # Serialise with retention purges: a purge either sees this public channel or
-    # finishes first. Sharing a critique whose original is gone stays allowed.
+    # The public reader requires READY. Check under the same lock used by
+    # retention so a concurrent purge cannot leave us issuing a dead link.
     # The photo lock precedes the owner lock to follow the global order (tasks,
     # photos, then users) that guest sign-in migration also takes.
-    admit_photo_use(db, review.photo_id, require_ready=False)
+    admit_photo_use(db, review.photo_id)
     _lock_review_owner(db, actor.user.id)
     _reload_live_review(db, review)
     if review.owner_user_id != actor.user.id:

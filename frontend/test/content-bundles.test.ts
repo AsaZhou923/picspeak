@@ -108,7 +108,8 @@ test('current and historical update copy describes mode benefits without reasoni
     assert.match(rollout.summary, /GPT-6 Sol/);
     assert.match(rollout.summary, /GPT-6\.1 Sol/);
     const latest = entries[0];
-    assert.equal(latest.id, '2026-12-31-mobile-upload');
+    assert.equal(latest.id, '2027-01-01-review-sharing');
+    assert.equal(entries.find(entry => entry.id === '2026-12-31-mobile-upload')?.showPopup, false);
     assert.equal(entries.find(entry => entry.id === '2026-12-30-review-recovery')?.showPopup, false);
     assert.equal(entries.find(entry => entry.id === '2026-12-30-mobile-navigation')?.showPopup, false);
     assert.equal(entries.find(entry => entry.id === '2026-12-26-checkout-recovery')?.showPopup, false);

@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { Download, Heart, History, Images, Loader2, Share2, Trash2 } from 'lucide-react';
+import { Download, Heart, History, Images, Loader2, Printer, Share2, Trash2 } from 'lucide-react';
 import { memo } from 'react';
 import { SignInButton } from '@clerk/nextjs';
 import { ReviewGetResponse } from '@/lib/types';
@@ -55,6 +55,7 @@ export const ReviewActionBar = memo(function ReviewActionBar({
   t,
 }: ReviewActionBarProps) {
   const galleryState = getGalleryState(review);
+  const originalExpired = review.photo_url === null;
   const galleryCopy = getGalleryStateCopy(locale);
   const guestFavoriteCopy = getGuestFavoriteCopy(locale);
   const returnPath = `/reviews/${review.review_id}`;
@@ -62,30 +63,32 @@ export const ReviewActionBar = memo(function ReviewActionBar({
     <div id="review-actions" className="scroll-mt-28 space-y-3">
       {showOwnerActions && (
         <>
-          <div className="flex flex-wrap items-center gap-3">
-            {showGuestHistoryLink ? (
-              <SignInButton mode="modal" fallbackRedirectUrl={returnPath} signUpFallbackRedirectUrl={returnPath}>
-                <button type="button" className="ui-action-primary px-4 py-2.5 text-sm">
-                  <Images size={17} aria-hidden="true" />{galleryCopy.signIn}
-                </button>
-              </SignInButton>
-            ) : (
-            <button
-              type="button"
-              onClick={onGalleryToggle}
-              disabled={actionBusy !== null}
-              className={`${galleryState === 'not_added' ? 'ui-action-primary' : 'ui-action-secondary'} px-4 py-2.5 text-sm disabled:opacity-60`}
-            >
-              {actionBusy === 'gallery' ? <Loader2 size={17} className="animate-spin" aria-hidden="true" /> : <Images size={17} aria-hidden="true" />}
-              {actionBusy === 'gallery'
-                ? (galleryState === 'not_added' ? galleryCopy.adding : galleryCopy.removing)
-                : galleryState === 'not_added' ? galleryCopy.add : galleryState === 'public' ? galleryCopy.remove : galleryCopy.withdraw}
-            </button>
-            )}
-            <span className={`text-sm ${galleryState === 'public' ? 'text-sage' : galleryState === 'rejected' ? 'text-rust' : 'text-ink-muted'}`}>
-              {galleryCopy.labels[galleryState]}
-            </span>
-          </div>
+          {(!originalExpired || galleryState !== 'not_added') && (
+            <div className="flex flex-wrap items-center gap-3">
+              {showGuestHistoryLink ? (
+                <SignInButton mode="modal" fallbackRedirectUrl={returnPath} signUpFallbackRedirectUrl={returnPath}>
+                  <button type="button" className="ui-action-primary px-4 py-2.5 text-sm">
+                    <Images size={17} aria-hidden="true" />{galleryCopy.signIn}
+                  </button>
+                </SignInButton>
+              ) : (
+              <button
+                type="button"
+                onClick={onGalleryToggle}
+                disabled={actionBusy !== null}
+                className={`${galleryState === 'not_added' ? 'ui-action-primary' : 'ui-action-secondary'} px-4 py-2.5 text-sm disabled:opacity-60`}
+              >
+                {actionBusy === 'gallery' ? <Loader2 size={17} className="animate-spin" aria-hidden="true" /> : <Images size={17} aria-hidden="true" />}
+                {actionBusy === 'gallery'
+                  ? (galleryState === 'not_added' ? galleryCopy.adding : galleryCopy.removing)
+                  : galleryState === 'not_added' ? galleryCopy.add : galleryState === 'public' ? galleryCopy.remove : galleryCopy.withdraw}
+              </button>
+              )}
+              <span className={`text-sm ${galleryState === 'public' ? 'text-sage' : galleryState === 'rejected' ? 'text-rust' : 'text-ink-muted'}`}>
+                {galleryCopy.labels[galleryState]}
+              </span>
+            </div>
+          )}
           {galleryState === 'rejected' && review.gallery_rejected_reason && (
             <p className="text-sm text-rust">{review.gallery_rejected_reason}</p>
           )}
@@ -127,24 +130,33 @@ export const ReviewActionBar = memo(function ReviewActionBar({
             {review.favorite ? favoriteCopy.remove : favoriteCopy.add}
           </button>
           )}
-          <button
-            type="button"
-            onClick={onShareLink}
-            disabled={actionBusy !== null}
-            className="ui-action-secondary px-3.5 py-2 text-sm disabled:opacity-60"
-          >
-            <Share2 size={15} aria-hidden="true" />
-            {shareLabel}
-          </button>
-          <button
-            type="button"
-            onClick={onExportSummary}
-            disabled={actionBusy !== null}
-            className="ui-action-secondary px-3.5 py-2 text-sm disabled:opacity-60"
-          >
-            <Download size={15} aria-hidden="true" />
-            {exportLabel ?? t('review_export_summary')}
-          </button>
+          {originalExpired ? (
+            <Link href={`${returnPath}/print`} className="ui-action-secondary px-3.5 py-2 text-sm">
+              <Printer size={15} aria-hidden="true" />
+              {exportLabel}
+            </Link>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={onShareLink}
+                disabled={actionBusy !== null}
+                className="ui-action-secondary px-3.5 py-2 text-sm disabled:opacity-60"
+              >
+                <Share2 size={15} aria-hidden="true" />
+                {shareLabel}
+              </button>
+              <button
+                type="button"
+                onClick={onExportSummary}
+                disabled={actionBusy !== null}
+                className="ui-action-secondary px-3.5 py-2 text-sm disabled:opacity-60"
+              >
+                <Download size={15} aria-hidden="true" />
+                {exportLabel ?? t('review_export_summary')}
+              </button>
+            </>
+          )}
           {onDeleteReview && (
             <button
               type="button"

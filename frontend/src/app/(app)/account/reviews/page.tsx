@@ -1364,6 +1364,7 @@ function ReviewHistorySession() {
                     />
                     <ReviewVisibilityPanel
                       item={selectedReview}
+                      originalExpired={selectedReview?.photo_url === null}
                       locale={locale}
                       visibility={selectedActivity.visibility ?? null}
                       busy={selectedBusy}

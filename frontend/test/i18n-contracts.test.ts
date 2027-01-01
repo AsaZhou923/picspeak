@@ -10,6 +10,12 @@ import { localizedErrorMessage } from '../src/lib/error-utils.ts';
 
 const t = (key: keyof typeof enTranslations) => zhTranslations[key] ?? enTranslations[key] ?? key;
 
+test('expired photo actions still offer printing and a fresh upload in every locale', () => {
+  assert.match(enTranslations.review_expired_actions, /print.*upload/);
+  assert.match(zhTranslations.review_expired_actions, /打印.*上传/);
+  assert.match(jaTranslations.review_expired_actions, /印刷.*アップロード/);
+});
+
 test('home FAQ explains Gallery indexing and withdrawal in all three languages', () => {
   assert.match(enTranslations.faq_a5, /After Gallery approval.*search engines may index.*takes that page offline/);
   assert.match(zhTranslations.faq_a5, /长廊审核通过后.*搜索引擎可能收录.*移出长廊后.*下线/);

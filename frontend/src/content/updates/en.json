@@ -1,5 +1,23 @@
 [
   {
+    "id": "2027-01-01-review-sharing",
+    "date": "2027-01-01",
+    "showPopup": false,
+    "title": "View photos, copy tips and share critiques on mobile",
+    "summary": "After zooming in, use Back to return to your place in the critique.",
+    "docPath": "docs/changelog/CHANGELOG.md#2027-01-01-review-sharing",
+    "sections": [
+      {
+        "title": "Reading and sharing",
+        "items": [
+          "Tap the copy icon beside a tip to save it.",
+          "Share critique takes you directly to link controls. Shared tips keep their line breaks.",
+          "If the original has expired, you can still print the critique or upload another photo for a new one."
+        ]
+      }
+    ]
+  },
+  {
     "id": "2026-12-31-mobile-upload",
     "date": "2026-12-31",
     "showPopup": false,

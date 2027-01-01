@@ -24,19 +24,29 @@ class ApiException extends Error {
 
 function sharePage(getPublicReview: () => Promise<unknown>) {
   let translate = (key: string) => key;
+  const history = {
+    state: null as unknown,
+    pushState(value: unknown) { this.state = value; },
+    back() { this.state = null; },
+  };
+  const zoom = componentHarness(new URL('../src/features/reviews/hooks/usePhotoZoom.ts', import.meta.url), {}, {
+    window: { history, addEventListener() {}, removeEventListener() {} },
+  });
   const app = componentHarness(new URL('../src/app/(app)/share/[shareToken]/page.tsx', import.meta.url), {
     'next/navigation': { useParams: () => ({ shareToken: 'token' }) },
     'next/link': { default: 'Link' }, 'lucide-react': {},
     '@/lib/api': { getPublicReview }, '@/lib/types': { ApiException },
     '@/components/ui/LoadingSpinner': { SkeletonBlock: 'SkeletonBlock' },
     '@/features/reviews/components/ImageZoomOverlay': { ImageZoomOverlay: 'ImageZoomOverlay' },
+    '@/features/reviews/hooks/usePhotoZoom': { usePhotoZoom: (props: object) => zoom.render(props, 'usePhotoZoom') },
     '@/lib/i18n': { useI18n: () => ({ locale: 'en', t: translate }) },
     '@/lib/error-utils': { formatUserFacingError: () => 'localized-error' },
     '@/lib/product-analytics': { markProductAttributionSource() {} },
   });
-  return { ...app, refetch() { translate = (key: string) => key; app.render(); } };
+  return { ...app, unmount() { app.unmount(); zoom.unmount(); }, refetch() { translate = (key: string) => key; app.render(); } };
 }
 const shared = {
+  review_id: 'rev_shared',
   photo_url: 'https://example.test/portrait.jpg',
   result: { final_score: 7, advantage: 'a', critique: 'b', suggestions: 'c' },
 };

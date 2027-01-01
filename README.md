@@ -139,7 +139,7 @@ The event version used GPT-5.6 Terra. The current runtime uses GPT-6 Sol (Flash)
 
 ## 📝 Changelog
 
-The latest entry is [Retry an interrupted upload without picking the photo again](docs/changelog/CHANGELOG.md#2026-12-31-mobile-upload). See the [full changelog](docs/changelog/CHANGELOG.md) for older entries.
+The latest entry is [View photos, copy tips and share critiques on mobile](docs/changelog/CHANGELOG.md#2027-01-01-review-sharing). See the [full changelog](docs/changelog/CHANGELOG.md) for older entries.
 
 ## 🤝 Contributing
 

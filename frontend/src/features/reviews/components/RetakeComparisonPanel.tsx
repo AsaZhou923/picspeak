@@ -442,20 +442,22 @@ export function RetakeComparisonPanel({ review, locale }: { review: ReviewGetRes
                     {copy.goal.continueSession}
                   </Link>
                 )}
-                <Link
-                  href={`/workspace?${new URLSearchParams({
-                    source_review_id: review.review_id,
-                    retake_intent: 'new_photo_retake',
-                    next_shoot_action: goalAssessment.next_action,
-                    next_shoot_dimension: practiceSession?.goal_snapshot.dimension ?? 'composition',
-                    practice_kind: 'capture_retake',
-                    mode: review.mode,
-                    image_type: review.image_type,
-                  }).toString()}`}
-                  className="inline-flex min-h-11 items-center rounded-control bg-action px-4 py-2 text-sm font-semibold text-void transition-colors hover:bg-action-hover"
-                >
-                  {copy.goal.nextGoal}
-                </Link>
+                {review.photo_url && (
+                  <Link
+                    href={`/workspace?${new URLSearchParams({
+                      source_review_id: review.review_id,
+                      retake_intent: 'new_photo_retake',
+                      next_shoot_action: goalAssessment.next_action,
+                      next_shoot_dimension: practiceSession?.goal_snapshot.dimension ?? 'composition',
+                      practice_kind: 'capture_retake',
+                      mode: review.mode,
+                      image_type: review.image_type,
+                    }).toString()}`}
+                    className="inline-flex min-h-11 items-center rounded-control bg-action px-4 py-2 text-sm font-semibold text-void transition-colors hover:bg-action-hover"
+                  >
+                    {copy.goal.nextGoal}
+                  </Link>
+                )}
               </div>
             </div>
           )}

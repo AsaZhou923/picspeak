@@ -74,11 +74,9 @@ export function ReviewPhotoPanel({
             loading="eager"
             decoding="async"
           />
-          <span className="absolute inset-0 flex items-center justify-center bg-void/35 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
-            <span className="flex min-h-11 items-center gap-2 rounded-control border border-white/30 bg-black/55 px-4 py-2 text-sm font-medium text-white shadow-level-1">
-              <ZoomIn size={18} aria-hidden="true" />
-              {t('img_zoom_label')}
-            </span>
+          <span aria-hidden="true" className="absolute right-2 top-2 flex items-center gap-2 rounded-control border border-white/30 bg-black/65 p-2 text-sm font-medium text-white shadow-level-1 transition-opacity [@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover:!opacity-100 group-focus-visible:!opacity-100">
+            <ZoomIn size={18} aria-hidden="true" />
+            <span className="hidden [@media(hover:hover)_and_(pointer:fine)]:inline">{t('img_zoom_label')}</span>
           </span>
         </button>
       ) : (

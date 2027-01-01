@@ -140,6 +140,7 @@ export function ReviewOwnerTools({
   };
 
   const handleCreateShare = async () => {
+    setVisibilityStatus('');
     setVisibilityBusy(true);
     setVisibilityError('');
     try {
@@ -155,6 +156,7 @@ export function ReviewOwnerTools({
   };
 
   const handleRevokeShare = async () => {
+    setVisibilityStatus('');
     setVisibilityBusy(true);
     setVisibilityError('');
     try {
@@ -191,6 +193,7 @@ export function ReviewOwnerTools({
   };
 
   const handleStopAll = async () => {
+    setVisibilityStatus('');
     setVisibilityBusy(true);
     setVisibilityError('');
     try {
@@ -216,6 +219,8 @@ export function ReviewOwnerTools({
       <div id="review-sharing" tabIndex={-1} className="scroll-mt-28 rounded-card">
         <ReviewVisibilityPanel
           item={{ review_id: item.review_id }}
+          originalExpired={review?.photo_url === null}
+          shareTargetId="review-share-link"
           locale={locale}
           visibility={visibility}
           busy={visibilityBusy || organizationBusy || actionBusy}
