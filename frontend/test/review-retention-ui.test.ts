@@ -25,6 +25,23 @@ for (const locale of ['en', 'zh', 'ja']) test(`sharing controls explain public p
   app.unmount();
 });
 
+test('expired originals keep retry and withdrawal available without exposing a dead link', () => {
+  const app = componentHarness(new URL('../src/features/reviews/components/ReviewVisibilityPanel.tsx', import.meta.url), {
+    'lucide-react': {}, '@clerk/nextjs': { SignInButton: 'SignInButton' },
+    '@/features/reviews/reviewVisibility': visibilityHelpers,
+  });
+  const props = { item: { review_id: 'review' }, originalExpired: true, locale: 'en', busy: false };
+  app.render({ ...props, visibility: null, error: 'Unavailable' }, 'ReviewVisibilityPanel');
+  assert.match(app.text(), /Unavailable/);
+  assert.match(app.text(), /Reload status/);
+  app.render({ ...props, visibility: { share_enabled: true, share_url: '/share/old' } }, 'ReviewVisibilityPanel');
+  assert.match(app.text(), /Disable share link/);
+  assert.doesNotMatch(app.text(), /Copy link|share\/old|Add to gallery/i);
+  app.render({ ...props, visibility: { share_enabled: false } }, 'ReviewVisibilityPanel');
+  assert.doesNotMatch(app.text(), /Create share link|Add to gallery/i);
+  app.unmount();
+});
+
 test('practice summary separates not-applicable submissions from ordinary failures', () => {
   const app = componentHarness(new URL('../src/features/practice/components/PracticeJournalPanels.tsx', import.meta.url), {
     'next/link': { default: 'Link' }, 'lucide-react': {},

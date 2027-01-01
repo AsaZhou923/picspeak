@@ -1,9 +1,20 @@
 /* eslint-disable @next/next/no-img-element -- Zoom overlay uses raw img for client-side object URLs */
 import { Maximize2, Minus, Plus, RotateCcw, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { PointerEvent, WheelEvent } from 'react';
+import type { PointerEvent, TouchEvent, WheelEvent } from 'react';
 import { useModalFocusTrap } from '@/lib/hooks/useModalFocusTrap';
 import { type Translator } from '@/lib/i18n';
+
+// Chromium can suppress the first synthetic click immediately after a pinch or pan.
+// Only activate a single tap released on its original control, and consume its click.
+function handleControlTap(event: TouchEvent<HTMLButtonElement>) {
+  const button = event.currentTarget;
+  const touch = event.changedTouches[0];
+  if (!touch || event.touches.length || !event.cancelable) return;
+  if (!button.contains(document.elementFromPoint(touch.clientX, touch.clientY))) return;
+  event.preventDefault();
+  button.click();
+}
 
 interface ImageZoomOverlayProps {
   zoomMounted: boolean;
@@ -92,21 +103,25 @@ export function ImageZoomOverlay({ zoomMounted, zoomOpen, photoUrl, onClose, t }
       aria-label={t('review_photo_zoom_alt')}
       tabIndex={-1}
       className={`fixed inset-0 z-50 flex items-center justify-center bg-black/90 backdrop-blur-sm transition-opacity duration-200 ${zoomOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'}`}
-      onClick={onClose}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
       aria-hidden={!zoomOpen ? 'true' : 'false'}
     >
       <button
         ref={closeButtonRef}
         type="button"
+        onTouchEnd={handleControlTap}
         onClick={onClose}
-        className="absolute right-4 top-4 z-10 inline-flex h-11 w-11 items-center justify-center rounded-full bg-raised/80 border border-border-subtle text-ink-muted hover:text-ink transition-colors"
+        className="absolute right-4 top-4 z-10 inline-flex h-11 w-11 items-center justify-center rounded-full bg-raised/80 border border-border-subtle text-ink-muted hover:text-ink transition-colors before:absolute before:-inset-px"
         aria-label={t('img_zoom_close')}
       >
         <X size={18} />
       </button>
-      <div className="absolute left-4 top-4 z-10 flex gap-2">
+      <div className="absolute left-4 top-4 z-10 flex gap-2 [&>button]:relative [&>button]:before:absolute [&>button]:before:-inset-px">
         <button
           type="button"
+          onTouchEnd={handleControlTap}
           onClick={(event) => {
             event.stopPropagation();
             updateScale(clampedScale - 0.25);
@@ -118,6 +133,7 @@ export function ImageZoomOverlay({ zoomMounted, zoomOpen, photoUrl, onClose, t }
         </button>
         <button
           type="button"
+          onTouchEnd={handleControlTap}
           onClick={(event) => {
             event.stopPropagation();
             updateScale(clampedScale + 0.25);
@@ -129,6 +145,7 @@ export function ImageZoomOverlay({ zoomMounted, zoomOpen, photoUrl, onClose, t }
         </button>
         <button
           type="button"
+          onTouchEnd={handleControlTap}
           onClick={(event) => {
             event.stopPropagation();
             setOffset({ x: 0, y: 0 });

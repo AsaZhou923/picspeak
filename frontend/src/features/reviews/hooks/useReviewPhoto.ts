@@ -19,8 +19,6 @@ export function useReviewPhoto({
   const [photoError, setPhotoError] = useState(false);
   const [photoRecovering, setPhotoRecovering] = useState(false);
   const [imgNaturalSize, setImgNaturalSize] = useState<{ w: number; h: number } | null>(null);
-  const [zoomOpen, setZoomOpen] = useState(false);
-  const [zoomMounted, setZoomMounted] = useState(false);
 
   const didInitRef = useRef(false);
   const activeReviewIdRef = useRef(review?.review_id);
@@ -34,7 +32,6 @@ export function useReviewPhoto({
     setPhotoRecovering(false);
     recoveryStateRef.current = { attempted: false, inFlight: false };
     setImgNaturalSize(null);
-    setZoomOpen(false);
     return () => recoveryControllerRef.current?.abort();
   }, [review?.review_id]);
   useEffect(() => {
@@ -45,15 +42,6 @@ export function useReviewPhoto({
       setPhotoUrl(initialPhotoUrl);
     }
   }, [initialPhotoUrl, review?.review_id]);
-
-  useEffect(() => {
-    if (!zoomOpen) return;
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setZoomOpen(false);
-    };
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
-  }, [zoomOpen]);
 
   const recoverPhotoUrl = useCallback(async (): Promise<boolean> => {
     if (!review) return false;
@@ -123,9 +111,5 @@ export function useReviewPhoto({
     imgNaturalSize,
     setImgNaturalSize,
     handlePhotoError,
-    zoomOpen,
-    setZoomOpen,
-    zoomMounted,
-    setZoomMounted,
   };
 }

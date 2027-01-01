@@ -12,6 +12,7 @@ const COPY = {
     title: '长廊与分享',
     body: '在长廊公开展示，或通过链接分享给他人。这两种分享方式可以分别关闭。',
     share: '分享链接', shareOn: '已开启', shareOff: '未开启',
+    expired: '原图已过期，无法再通过链接或长廊查看。仍可关闭之前开启的分享。',
     shareHelp: '持有链接的人可以查看照片和点评。创建链接不会将作品加入长廊。',
     createShare: '创建分享链接', revokeShare: '关闭分享链接',
     stopAll: '关闭所有公开访问', refresh: '刷新状态', loading: '正在更新…',
@@ -25,6 +26,7 @@ const COPY = {
     title: 'Gallery and sharing',
     body: 'Publish in the gallery or share with a link. You can turn each off separately.',
     share: 'Share link', shareOn: 'Active', shareOff: 'Not enabled',
+    expired: 'The original has expired. Links and gallery entries no longer open this critique. You can still disable existing access.',
     shareHelp: 'Anyone with the link can view the photo and critique. Creating a link does not add them to the gallery.',
     createShare: 'Create share link', revokeShare: 'Disable share link',
     stopAll: 'Disable all public access', refresh: 'Refresh status', loading: 'Updating…',
@@ -38,6 +40,7 @@ const COPY = {
     title: 'ギャラリーと共有',
     body: 'ギャラリーで公開するか、リンクで共有できます。それぞれ個別に無効にできます。',
     share: '共有リンク', shareOn: '有効', shareOff: '未作成・無効',
+    expired: '元画像の保存期間が終了したため、リンクやギャラリーからは閲覧できません。以前の共有は無効にできます。',
     shareHelp: 'リンクを知っている人は写真と講評を閲覧できます。リンクを作成してもギャラリーには追加されません。',
     createShare: '共有リンクを作成', revokeShare: '共有リンクを無効にする',
     stopAll: 'すべての公開を停止', refresh: '状態を更新', loading: '更新中…',
@@ -63,8 +66,11 @@ function ChannelBadge({ active, label }: { active: boolean; label: string }) {
 export function ReviewVisibilityPanel({
   item, locale, visibility, busy, error, status, onStatus, onRefresh, onRetry,
   onCreateShare, onRevokeShare, onRemoveGallery, onStopAll, onAddGallery, galleryRequiresSignIn = false,
+  originalExpired = false, shareTargetId,
 }: {
   item: ReviewVisibilityPanelItem | null;
+  originalExpired?: boolean;
+  shareTargetId?: string;
   locale: string;
   visibility: ReviewVisibilityResponse | null;
   busy: boolean;
@@ -85,8 +91,10 @@ export function ReviewVisibilityPanel({
   const galleryCopy = getGalleryStateCopy(locale);
   const galleryState = visibility ? getGalleryState(visibility) : null;
   const shareActive = Boolean(visibility?.share_enabled);
-  const shareUrl = shareActive ? visibility?.share_url : null;
+  const shareUrl = shareActive && !originalExpired ? visibility?.share_url : null;
   const canChange = Boolean(item && visibility && !busy);
+  const copyStatus = status === copy.copyManual || status === copy.copyOk;
+  if (originalExpired && galleryState === 'not_added' && !shareActive && !error) return null;
 
   const copyShare = async () => {
     if (!shareUrl || typeof navigator === 'undefined') return;
@@ -106,14 +114,14 @@ export function ReviewVisibilityPanel({
             <Share2 size={17} className="text-gold" aria-hidden="true" />
             {copy.title}
           </h3>
-          <p className="max-w-2xl text-sm leading-6 text-ink-muted">{copy.body}</p>
+          <p className="max-w-2xl text-sm leading-6 text-ink-muted">{originalExpired ? copy.expired : copy.body}</p>
         </div>
         <button type="button" onClick={onRefresh} disabled={!item || busy} className="ui-action-secondary px-3 py-2 text-sm disabled:opacity-50">
           <RotateCcw size={14} className={busy ? 'animate-spin' : ''} aria-hidden="true" />
           {busy ? copy.loading : error || !visibility ? copy.retry : copy.refresh}
         </button>
       </div>
-      <p className="mb-4 rounded-control border border-border-subtle bg-void/25 px-3 py-2 text-xs leading-6 text-ink-muted">{copy.retention}</p>
+      {!originalExpired && <p className="mb-4 rounded-control border border-border-subtle bg-void/25 px-3 py-2 text-xs leading-6 text-ink-muted">{copy.retention}</p>}
       {error && (
         <div role="alert" className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-control border border-rust/20 bg-rust/5 px-3 py-2 text-sm text-rust">
           <span className="min-w-0 flex-1">{error}</span>
@@ -131,11 +139,11 @@ export function ReviewVisibilityPanel({
             <h4 className="text-sm font-semibold text-ink">{galleryCopy.title}</h4>
             <ChannelBadge active={galleryState === 'public'} label={galleryState ? galleryCopy.labels[galleryState] : busy ? copy.loading : copy.unknown} />
           </div>
-          <p className="mb-4 text-sm leading-6 text-ink-muted">{galleryCopy.description}</p>
+          {!originalExpired && <p className="mb-4 text-sm leading-6 text-ink-muted">{galleryCopy.description}</p>}
           {galleryState === 'rejected' && visibility?.gallery_rejected_reason && (
             <p className="mb-3 text-sm text-rust">{visibility.gallery_rejected_reason}</p>
           )}
-          {galleryState === 'not_added' && item && (
+          {galleryState === 'not_added' && item && !originalExpired && (
             galleryRequiresSignIn ? (
               <SignInButton mode="modal" fallbackRedirectUrl={`/reviews/${item.review_id}`}>
                 <button type="button" className="ui-action-primary px-4 py-2 text-sm">{galleryCopy.signIn}</button>
@@ -153,19 +161,25 @@ export function ReviewVisibilityPanel({
           )}
         </div>
 
-        <div className="rounded-control border border-border-subtle bg-void/25 p-4">
+        <div
+          id={visibility ? shareTargetId : undefined}
+          tabIndex={-1}
+          role="group"
+          aria-label={copy.share}
+          className="min-w-0 scroll-mt-20 rounded-control border border-border-subtle bg-void/25 p-4"
+        >
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h4 className="text-sm font-semibold text-ink">{copy.share}</h4>
             <ChannelBadge active={shareActive} label={!visibility ? busy ? copy.loading : copy.unknown : shareActive ? copy.shareOn : copy.shareOff} />
           </div>
-          <p className="mb-4 text-sm leading-6 text-ink-muted">{copy.shareHelp}</p>
-          {visibility && (
+          {!originalExpired && <p className="mb-4 text-sm leading-6 text-ink-muted">{copy.shareHelp}</p>}
+          {visibility && (!originalExpired || shareActive) && (
             <div className="flex flex-wrap gap-2">
               {shareActive ? (
                 <>
-                  <button type="button" onClick={copyShare} disabled={!shareUrl || busy} className="ui-action-secondary px-3 py-2 text-sm disabled:opacity-50">
+                  {!originalExpired && <button type="button" onClick={copyShare} disabled={!shareUrl || busy} className="ui-action-secondary px-3 py-2 text-sm disabled:opacity-50">
                     <Copy size={14} aria-hidden="true" />{copy.copyLink}
-                  </button>
+                  </button>}
                   <button type="button" onClick={onRevokeShare} disabled={!canChange} className="ui-action-secondary px-3 py-2 text-sm disabled:opacity-50">
                     {copy.revokeShare}
                   </button>
@@ -179,6 +193,7 @@ export function ReviewVisibilityPanel({
           )}
           {shareUrl && (
             <div className="mt-3 flex flex-col gap-2">
+              {copyStatus && <p role="status" className="text-sm text-ink">{status}</p>}
               <input readOnly value={shareUrl} onFocus={(event) => event.currentTarget.select()}
                 className="min-h-11 w-full min-w-0 rounded-control border border-border bg-void/60 px-3 py-2 text-sm text-ink"
                 aria-label={copy.share} />
@@ -190,7 +205,7 @@ export function ReviewVisibilityPanel({
         </div>
       </div>
 
-      {status && <p role="status" className="mt-3 text-sm text-ink">{status}</p>}
+      {status && !copyStatus && <p role="status" className="mt-3 text-sm text-ink">{status}</p>}
       {(visibility?.gallery_visible || shareActive) && (
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle pt-4">
           <p className="max-w-2xl text-xs leading-6 text-ink-muted">{copy.externalCache}</p>

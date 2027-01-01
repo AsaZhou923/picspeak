@@ -1,7 +1,7 @@
 /* eslint-disable @next/next/no-img-element -- Shared photos keep their natural ratio; dimensions are not in the API response */
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { AlertCircle, ArrowRight, Share2, ZoomIn } from 'lucide-react';
@@ -9,6 +9,7 @@ import { getPublicReview } from '@/lib/api';
 import { ApiException, type ReviewGetResponse } from '@/lib/types';
 import { SkeletonBlock } from '@/components/ui/LoadingSpinner';
 import { ImageZoomOverlay } from '@/features/reviews/components/ImageZoomOverlay';
+import { usePhotoZoom } from '@/features/reviews/hooks/usePhotoZoom';
 import { useI18n } from '@/lib/i18n';
 import { formatUserFacingError } from '@/lib/error-utils';
 import { markProductAttributionSource } from '@/lib/product-analytics';
@@ -54,10 +55,12 @@ export default function SharedReviewPage() {
 
   const [review, setReview] = useState<ReviewGetResponse | null>(null);
   const [loading, setLoading] = useState(true);
-  const [zoomOpen, setZoomOpen] = useState(false);
   const [failedPhotoUrl, setFailedPhotoUrl] = useState<string | null>(null);
-  const closeZoom = useCallback(() => setZoomOpen(false), []);
   const [error, setError] = useState<{ title: string; body: string } | null>(null);
+  const photoUrl = review?.photo_url && review.photo_url !== failedPhotoUrl ? review.photo_url : null;
+  const { zoomOpen, openZoom, closeZoom } = usePhotoZoom({
+    reviewId: review?.review_id, available: Boolean(photoUrl && !error),
+  });
 
   useEffect(() => {
     let cancelled = false;
@@ -125,7 +128,6 @@ export default function SharedReviewPage() {
   }
 
   const result = review.result;
-  const photoUrl = review.photo_url !== failedPhotoUrl ? review.photo_url : null;
 
   return (
     <div className="min-h-screen">
@@ -144,7 +146,7 @@ export default function SharedReviewPage() {
               <button
                 type="button"
                 aria-label={t('img_zoom_label')}
-                onClick={() => setZoomOpen(true)}
+                onClick={openZoom}
                 className="flex min-h-48 w-full cursor-zoom-in flex-col items-center justify-center"
               >
                 <img
@@ -152,7 +154,7 @@ export default function SharedReviewPage() {
                   alt={t('review_photo_alt')}
                   className="h-auto max-h-[72vh] w-auto max-w-full object-contain"
                   onError={() => {
-                    setZoomOpen(false);
+                    closeZoom();
                     setFailedPhotoUrl(photoUrl);
                   }}
                   loading="eager"
@@ -187,7 +189,7 @@ export default function SharedReviewPage() {
 
             <section className="rounded-xl border border-gold/20 bg-gold/5 px-5 py-4">
               <p className="text-xs uppercase tracking-[0.26em] text-accent-muted">{t('review_suggestions')}</p>
-              <p className="mt-3 text-sm leading-7 text-ink">{result.suggestions}</p>
+              <p className="mt-3 whitespace-pre-line text-sm leading-7 text-ink [overflow-wrap:anywhere]">{result.suggestions}</p>
             </section>
 
             <div className="pt-2">

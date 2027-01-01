@@ -1,5 +1,23 @@
 [
   {
+    "id": "2027-01-01-review-sharing",
+    "date": "2027-01-01",
+    "showPopup": false,
+    "title": "在手机上查看大图、复制和分享点评",
+    "summary": "放大照片后，按返回键就能回到刚才读到的位置。",
+    "docPath": "docs/changelog/CHANGELOG.md#2027-01-01-review-sharing",
+    "sections": [
+      {
+        "title": "阅读与分享",
+        "items": [
+          "轻点建议旁的复制图标，保存单条建议。",
+          "点「分享点评」直接管理链接，分享页保留建议的分行。",
+          "原图过期后，仍可打印点评，也可以上传新照片开始下一次点评。"
+        ]
+      }
+    ]
+  },
+  {
     "id": "2026-12-31-mobile-upload",
     "date": "2026-12-31",
     "showPopup": false,

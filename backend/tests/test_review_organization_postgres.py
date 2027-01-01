@@ -199,6 +199,19 @@ class ReviewOrganizationPostgresTests(unittest.TestCase):
         self.assertEqual(json_response.json()['review_id'], f'rev_org_{self.suffix}_0')
         self.assertEqual(json_response.json()['result']['share_info']['share_url'], f'https://www.picspeak.art/share/{token}')
 
+    def test_removed_original_allows_revocation_but_cannot_issue_a_dead_share_link(self) -> None:
+        review_id = f'rev_org_{self.suffix}_0'
+        with self.Session() as db:
+            photo = db.query(Photo).filter_by(owner_user_id=self.owner_id).one()
+            photo.status = PhotoStatus.PURGED
+            db.commit()
+        with self._client() as client:
+            self.assertEqual(client.delete(f'/api/v1/reviews/{review_id}/share').status_code, 200)
+            result = client.post(f'/api/v1/reviews/{review_id}/share')
+            self.assertEqual(result.status_code, 410)
+            self.assertIn('PHOTO_ORIGINAL_EXPIRED', result.text)
+            self.assertFalse(client.get(f'/api/v1/reviews/{review_id}/visibility').json()['share_enabled'])
+
     def test_recreate_share_uses_new_token_and_stop_all_closes_both_channels_atomically(self) -> None:
         review_id = f'rev_org_{self.suffix}_0'
         old_token = f'share-org-{self.suffix}-0'

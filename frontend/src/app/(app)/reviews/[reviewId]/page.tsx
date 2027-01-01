@@ -24,6 +24,7 @@ import {
 } from '@/lib/review-page-copy';
 import { useReviewDetail } from '@/features/reviews/hooks/useReviewDetail';
 import { useReviewPhoto } from '@/features/reviews/hooks/useReviewPhoto';
+import { usePhotoZoom } from '@/features/reviews/hooks/usePhotoZoom';
 import { useReviewActions } from '@/features/reviews/hooks/useReviewActions';
 import { resolvePostDeleteReviewHref } from '@/features/reviews/hooks/reviewActionSupport';
 import { useReviewUsage } from '@/features/reviews/hooks/useReviewUsage';
@@ -46,6 +47,7 @@ import { getProUpgradeTriggerCopy, type ProUpgradeTrigger } from '@/lib/pro-conv
 import { trackProductEvent } from '@/lib/product-analytics';
 import GalleryReviewNeighborNav from '@/components/gallery/GalleryReviewNeighborNav';
 import ReviewExportPanel from '@/features/reviews/components/ReviewExportPanel';
+import { getReviewExportCardCopy } from '@/features/reviews/helpers/reviewExportPresentation';
 import { ReviewOwnerTools } from '@/features/reviews/components/ReviewOwnerTools';
 import { ScoreFeedbackWithdrawal } from '@/features/reviews/components/ScoreFeedbackPanel';
 import type { ScoreFeedback } from '@/lib/score-feedback';
@@ -170,8 +172,10 @@ export default function ReviewPage() {
   );
   const {
     photoUrl, photoError, imgNaturalSize, setImgNaturalSize, handlePhotoError,
-    zoomOpen, setZoomOpen, zoomMounted, setZoomMounted,
   } = useReviewPhoto({ review, setReview, initialPhotoUrl });
+  const { zoomOpen, openZoom, closeZoom } = usePhotoZoom({
+    reviewId: review?.review_id, available: Boolean(photoUrl && !photoError),
+  });
   const {
     galleryConfirmOpen, setGalleryConfirmOpen,
     deleteConfirmOpen, setDeleteConfirmOpen, deleteError,
@@ -291,6 +295,8 @@ export default function ReviewPage() {
   const canManageReview = Boolean(review.viewer_is_owner);
   const showPersonalActions = !isGalleryBackHref;
   const showOwnerActions = canManageReview;
+  // A local preview may still exist after the server removes the original.
+  const originalExpired = activeReview.photo_url === null;
   const isLowScore = r.final_score < 5.0;
   const nextShootChecklist = buildNextShootChecklist(displaySuggestions, 3, r.scores);
   const visualReferenceBrief = r.comparison
@@ -396,7 +402,7 @@ export default function ReviewPage() {
       locale,
       metadata: { review_id: activeReview.review_id, mode: activeReview.mode },
     });
-    const sharing = document.getElementById('review-sharing');
+    const sharing = document.getElementById('review-share-link') ?? document.getElementById('review-sharing');
     sharing?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     sharing?.focus({ preventScroll: true });
   }
@@ -437,7 +443,7 @@ export default function ReviewPage() {
 
   return (
     <div className="min-h-screen">
-      {galleryConfirmOpen && (
+      {galleryConfirmOpen && !originalExpired && (
         <GalleryConfirmDialog
           onClose={() => setGalleryConfirmOpen(false)}
           onConfirm={() => submitGalleryToggle(true)}
@@ -513,10 +519,10 @@ export default function ReviewPage() {
           <ReviewPhotoPanel
             photoUrl={photoUrl}
             photoError={photoError}
-            originalExpired={activeReview.photo_url === null}
+            originalExpired={originalExpired}
             onImgLoad={setImgNaturalSize}
             onPhotoError={handlePhotoError}
-            onZoomOpen={() => { setZoomMounted(true); setZoomOpen(true); }}
+            onZoomOpen={openZoom}
           />
 
           <div className="min-w-0 space-y-5">
@@ -552,6 +558,14 @@ export default function ReviewPage() {
 
             {showOwnerActions && (
               <div className="space-y-3 border-y border-border-subtle py-4">
+                {originalExpired && (
+                  <div className="space-y-3">
+                    <p className="text-sm leading-6 text-ink-muted">{t('review_expired_actions')}</p>
+                    <Link href="/workspace" className="ui-action-primary px-4 py-2 text-sm">
+                      {t('review_btn_upload_next')}
+                    </Link>
+                  </div>
+                )}
                 <ReviewActionBar
                   review={review}
                   showOwnerActions={showOwnerActions}
@@ -559,7 +573,7 @@ export default function ReviewPage() {
                   locale={locale}
                   actionBusy={actionBusy ?? (ownerToolsBusy ? 'visibility' : null)}
                   favoriteCopy={favoriteCopy}
-                  exportLabel={hierarchyCopy.exportAction}
+                  exportLabel={originalExpired ? getReviewExportCardCopy(locale).printReport : hierarchyCopy.exportAction}
                   shareLabel={hierarchyCopy.shareAction}
                   onGalleryToggle={handleGalleryToggle}
                   onFavoriteToggle={handleFavoriteToggle}
@@ -667,7 +681,7 @@ export default function ReviewPage() {
               </div>
             </div>
 
-            {showOwnerActions && (
+            {showOwnerActions && !originalExpired && (
               <ReviewGrowthLoopPanel
                 sourceReviewId={review.review_id}
                 locale={locale}
@@ -703,7 +717,7 @@ export default function ReviewPage() {
           )}
 
           <div className="mt-6 space-y-3">
-            {showOwnerActions && (
+            {showOwnerActions && !originalExpired && (
               <details id="review-reference-generator" className="group ui-panel scroll-mt-32 p-0 md:scroll-mt-20">
                 <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-4 px-5 py-4 text-sm font-semibold text-ink marker:content-none">
                   <span>{hierarchyCopy.referenceTool}</span>
@@ -734,7 +748,7 @@ export default function ReviewPage() {
             </details>
           </div>
 
-          {showOwnerActions && (
+          {showOwnerActions && !originalExpired && (
             <div className="mt-3 space-y-3">
               <details
                 ref={exportToolsRef}
@@ -783,10 +797,10 @@ export default function ReviewPage() {
       </div>
 
       <ImageZoomOverlay
-        zoomMounted={zoomMounted}
+        zoomMounted={zoomOpen}
         zoomOpen={zoomOpen}
         photoUrl={photoUrl}
-        onClose={() => setZoomOpen(false)}
+        onClose={closeZoom}
         t={t}
       />
     </div>
